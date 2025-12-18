@@ -14,7 +14,10 @@ import {
   Banknote,
   MoreHorizontal,
   ChevronLeft,
-  ArrowRight
+  ArrowRight,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown
 } from 'lucide-react';
 import { Book, Expense, CategoryType, CurrencyCode, PaymentMethod, ExchangeEntry } from './types';
 import { CURRENCIES, CATEGORIES, COUNTRIES } from './constants';
@@ -45,6 +48,9 @@ export default function App() {
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'main' | 'history'>('main');
   
+  // Sorting State
+  const [sortConfig, setSortConfig] = useState<{ field: 'date' | 'amount', order: 'asc' | 'desc' }>({ field: 'date', order: 'desc' });
+
   // Modals state
   const [isBookModalOpen, setIsBookModalOpen] = useState(false);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
@@ -86,9 +92,22 @@ export default function App() {
     books.filter(b => viewMode === 'history' ? b.isArchived : !b.isArchived), 
   [books, viewMode]);
 
-  const activeExpenses = useMemo(() => 
-    expenses.filter(e => e.bookId === activeBookId), 
-  [expenses, activeBookId]);
+  // Handle filtered and sorted expenses
+  const sortedExpenses = useMemo(() => {
+    const filtered = expenses.filter(e => e.bookId === activeBookId);
+    return [...filtered].sort((a, b) => {
+      let comparison = 0;
+      if (sortConfig.field === 'date') {
+        comparison = a.date.localeCompare(b.date);
+      } else {
+        // Compare based on converted CNY value
+        const valA = a.amount * (a.rate || 1);
+        const valB = b.amount * (b.rate || 1);
+        comparison = valA - valB;
+      }
+      return sortConfig.order === 'asc' ? comparison : -comparison;
+    });
+  }, [expenses, activeBookId, sortConfig]);
 
   const isDomesticMode = activeBook?.countries.length === 1 && activeBook.countries[0] === '中国';
 
@@ -96,26 +115,26 @@ export default function App() {
     let totalCny = 0;
     const skipStats: Record<string, number> = {};
 
-    activeExpenses.forEach(e => {
+    expenses.filter(e => e.bookId === activeBookId).forEach(e => {
       if (e.skipRate) {
         skipStats[e.currency] = (skipStats[e.currency] || 0) + e.amount;
       } else {
-        totalCny += e.amount * e.rate;
+        totalCny += e.amount * (e.rate || 1);
       }
     });
 
     return { totalCny, skipStats };
-  }, [activeExpenses]);
+  }, [expenses, activeBookId]);
 
   const categoryStats = useMemo(() => {
     const stats: Record<string, number> = {};
-    activeExpenses.forEach(e => {
+    expenses.filter(e => e.bookId === activeBookId).forEach(e => {
       if (!e.skipRate) {
-        stats[e.category] = (stats[e.category] || 0) + (e.amount * e.rate);
+        stats[e.category] = (stats[e.category] || 0) + (e.amount * (e.rate || 1));
       }
     });
     return Object.entries(stats).sort((a, b) => b[1] - a[1]);
-  }, [activeExpenses]);
+  }, [expenses, activeBookId]);
 
   // Actions
   const handleCreateBook = (name: string, countries: string[]) => {
@@ -130,7 +149,9 @@ export default function App() {
     // Ensure CNY is always there if domestic
     if (countries.includes('中国')) newCurrencies['CNY'] = 1;
     // Always add USD for international as a fallback/common second currency
-    if (!isDomesticMode) newCurrencies['USD'] = 7.24;
+    if (!(countries.length === 1 && countries[0] === '中国')) {
+      newCurrencies['USD'] = newCurrencies['USD'] || 7.24;
+    }
 
     const newBook: Book = {
       id: Date.now().toString(),
@@ -161,13 +182,14 @@ export default function App() {
     if (editingExpense) {
       setExpenses(expenses.map(e => e.id === editingExpense.id ? { ...e, ...expenseData } as Expense : e));
     } else {
+      const isBookDomestic = activeBook?.countries.length === 1 && activeBook.countries[0] === '中国';
       const newExpense: Expense = {
         id: Date.now().toString(),
         bookId: activeBookId!,
         date: new Date().toISOString().split('T')[0],
         category: '其他',
         amount: 0,
-        currency: isDomesticMode ? 'CNY' : (Object.keys(activeBook?.currencies || {})[0] as CurrencyCode || 'CNY'),
+        currency: isBookDomestic ? 'CNY' : (Object.keys(activeBook?.currencies || {})[0] as CurrencyCode || 'CNY'),
         rate: 1,
         skipRate: false,
         paymentMethod: '现金',
@@ -189,6 +211,14 @@ export default function App() {
     if (!activeBookId) return;
     setBooks(books.map(b => b.id === activeBookId ? { ...b, currencies: { ...b.currencies, ...newRates } } : b));
     setIsExchangeModalOpen(false);
+  };
+
+  const toggleSort = (field: 'date' | 'amount') => {
+    if (sortConfig.field === field) {
+      setSortConfig({ field, order: sortConfig.order === 'asc' ? 'desc' : 'asc' });
+    } else {
+      setSortConfig({ field, order: 'asc' });
+    }
   };
 
   return (
@@ -311,16 +341,47 @@ export default function App() {
             </div>
           )}
 
-          {/* Expense List */}
+          {/* Expense List Header with Sort Buttons */}
           <div className="px-4 pb-12 flex-1">
-            <h4 className="font-bold text-slate-700 mb-3 px-1">收支列表</h4>
+            <div className="flex items-center justify-between mb-3 px-1">
+              <h4 className="font-bold text-slate-700">收支列表</h4>
+              <div className="flex gap-2">
+                <button 
+                  onClick={() => toggleSort('date')}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                    sortConfig.field === 'date' 
+                      ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                      : 'bg-white text-slate-500 border border-slate-200'
+                  }`}
+                >
+                  日期
+                  {sortConfig.field === 'date' ? (
+                    sortConfig.order === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
+                  ) : <ArrowUpDown className="w-3 h-3 opacity-30" />}
+                </button>
+                <button 
+                  onClick={() => toggleSort('amount')}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                    sortConfig.field === 'amount' 
+                      ? 'bg-blue-100 text-blue-700 border border-blue-200' 
+                      : 'bg-white text-slate-500 border border-slate-200'
+                  }`}
+                >
+                  金额
+                  {sortConfig.field === 'amount' ? (
+                    sortConfig.order === 'asc' ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
+                  ) : <ArrowUpDown className="w-3 h-3 opacity-30" />}
+                </button>
+              </div>
+            </div>
+
             <div className="space-y-2">
-              {activeExpenses.length === 0 ? (
+              {sortedExpenses.length === 0 ? (
                 <div className="text-center py-12 text-slate-400">
                   开始记录你的第一笔旅行开销吧 ✈️
                 </div>
               ) : (
-                activeExpenses.map(expense => (
+                sortedExpenses.map(expense => (
                   <div 
                     key={expense.id}
                     onClick={() => {
@@ -356,7 +417,7 @@ export default function App() {
                       </div>
                       {!isDomesticMode && !expense.skipRate && (
                         <div className="text-xs text-slate-400">
-                          ≈ ¥ {(expense.amount * expense.rate).toLocaleString(undefined, { maximumFractionDigits: 1 })}
+                          ≈ ¥ {(expense.amount * (expense.rate || 1)).toLocaleString(undefined, { maximumFractionDigits: 1 })}
                         </div>
                       )}
                       {expense.skipRate && (
@@ -471,7 +532,7 @@ export default function App() {
               </div>
               {!isDomesticMode && !selectedExpenseForDetail.skipRate && (
                  <div className="text-slate-500">
-                   ≈ ¥ {(selectedExpenseForDetail.amount * selectedExpenseForDetail.rate).toLocaleString()}
+                   ≈ ¥ {(selectedExpenseForDetail.amount * (selectedExpenseForDetail.rate || 1)).toLocaleString()}
                  </div>
               )}
             </div>
@@ -545,12 +606,17 @@ export default function App() {
 function BookForm({ onSubmit }: { onSubmit: (name: string, countries: string[]) => void }) {
   const [name, setName] = useState('');
   const [selectedCountries, setSelectedCountries] = useState<string[]>([]);
+  const [showAll, setShowAll] = useState(false);
 
   const toggleCountry = (country: string) => {
     setSelectedCountries(prev => 
       prev.includes(country) ? prev.filter(c => c !== country) : [...prev, country]
     );
   };
+
+  const displayedCountries = useMemo(() => {
+    return showAll ? COUNTRIES : COUNTRIES.slice(0, 10);
+  }, [showAll]);
 
   return (
     <div className="space-y-6">
@@ -567,25 +633,34 @@ function BookForm({ onSubmit }: { onSubmit: (name: string, countries: string[]) 
       <div>
         <label className="block text-sm font-bold text-slate-700 mb-2">目的地 (可多选)</label>
         <div className="flex flex-wrap gap-2">
-          {COUNTRIES.map(c => (
+          {displayedCountries.map(c => (
             <button
               key={c.name}
               onClick={() => toggleCountry(c.name)}
               className={`px-4 py-2 rounded-lg border-2 transition-all ${
                 selectedCountries.includes(c.name) 
-                  ? 'bg-blue-600 border-blue-600 text-white' 
-                  : 'bg-white border-slate-200 text-slate-600'
+                  ? 'bg-blue-600 border-blue-600 text-white shadow-sm' 
+                  : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'
               }`}
             >
               {c.name}
             </button>
           ))}
+          {!showAll && (
+            <button
+              onClick={() => setShowAll(true)}
+              className="px-4 py-2 rounded-lg border-2 border-dashed border-slate-300 text-slate-400 hover:border-blue-400 hover:text-blue-500 transition-colors flex items-center gap-1"
+            >
+              <Plus className="w-3 h-3" />
+              更多 (+{COUNTRIES.length - 10})
+            </button>
+          )}
         </div>
       </div>
       <button 
         disabled={!name || selectedCountries.length === 0}
         onClick={() => onSubmit(name, selectedCountries)}
-        className="w-full py-4 rounded-xl bg-blue-600 text-white font-bold disabled:opacity-50 shadow-lg"
+        className="w-full py-4 rounded-xl bg-blue-600 text-white font-bold disabled:opacity-50 shadow-lg active:scale-[0.98] transition-all"
       >
         开启旅行
       </button>
@@ -778,7 +853,7 @@ function ExchangeForm({ currencies, onSave }: { currencies: Record<string, numbe
   const weightedAverage = useMemo(() => {
     const totalAmount = entries.reduce((acc, e) => acc + e.amount, 0);
     if (totalAmount === 0) return entries[0].rate;
-    const totalCny = entries.reduce((acc, e) => acc + (e.amount * e.rate), 0);
+    const totalCny = entries.reduce((acc, e) => acc + (e.amount * (e.rate || 0)), 0);
     return parseFloat((totalCny / totalAmount).toFixed(6));
   }, [entries]);
 

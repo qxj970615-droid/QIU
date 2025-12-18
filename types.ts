@@ -1,5 +1,10 @@
 
-export type CurrencyCode = 'CNY' | 'USD' | 'JPY' | 'EUR' | 'KRW' | 'GBP' | 'AUD';
+export type CurrencyCode = 
+  | 'CNY' | 'USD' | 'JPY' | 'EUR' | 'KRW' | 'GBP' | 'AUD' | 'CAD' | 'THB' | 'SGD' 
+  | 'HKD' | 'TWD' | 'MYR' | 'VND' | 'IDR' | 'PHP' | 'AED' | 'RUB' | 'BRL' | 'MXN' 
+  | 'EGP' | 'ZAR' | 'TRY' | 'NZD' | 'ILS' | 'SAR' | 'INR' | 'ARS' | 'CLP' | 'PEN' 
+  | 'COP' | 'ISK' | 'MAD' | 'KES' | 'MVR' | 'CHF' | 'SEK' | 'NOK' | 'DKK' | 'PLN' 
+  | 'HUF' | 'CZK' | 'KZT' | 'MOP' | 'LKR' | 'NPR' | 'PKR' | 'QAR' | 'KWD' | 'BHD';
 
 export interface Currency {
   code: CurrencyCode;
