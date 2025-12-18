@@ -20,7 +20,8 @@ import {
   ArrowUp,
   ArrowDown,
   Layers,
-  ChevronUp
+  ChevronUp,
+  Filter
 } from 'lucide-react';
 import { Book, Expense, CategoryType, CurrencyCode, PaymentMethod, ExchangeEntry } from './types';
 import { CURRENCIES, CATEGORIES, COUNTRIES } from './constants';
@@ -51,6 +52,7 @@ export default function App() {
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'main' | 'history'>('main');
   const [isStatsExpanded, setIsStatsExpanded] = useState(true);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryType | '全部'>('全部');
   
   // Sorting State
   const [sortConfig, setSortConfig] = useState<{ field: 'date' | 'amount', order: 'asc' | 'desc' }>({ field: 'date', order: 'desc' });
@@ -97,7 +99,13 @@ export default function App() {
 
   // Handle filtered and sorted expenses
   const sortedExpenses = useMemo(() => {
-    const filtered = expenses.filter(e => e.bookId === activeBookId);
+    let filtered = expenses.filter(e => e.bookId === activeBookId);
+    
+    // Apply category filter
+    if (categoryFilter !== '全部') {
+      filtered = filtered.filter(e => e.category === categoryFilter);
+    }
+
     return [...filtered].sort((a, b) => {
       let comparison = 0;
       if (sortConfig.field === 'date') {
@@ -109,7 +117,7 @@ export default function App() {
       }
       return sortConfig.order === 'asc' ? comparison : -comparison;
     });
-  }, [expenses, activeBookId, sortConfig]);
+  }, [expenses, activeBookId, sortConfig, categoryFilter]);
 
   const isDomesticMode = activeBook?.countries.length === 1 && activeBook.countries[0] === '中国';
 
@@ -289,7 +297,7 @@ export default function App() {
 
       {activeBook ? (
         <div className="flex-1 flex flex-col">
-          {/* Dashboard Card - Compact height, Amount on Right, Enlarged Label */}
+          {/* Dashboard Card */}
           <div className="px-4 py-3">
             <div className={`px-5 py-3 rounded-2xl shadow-md transition-all flex justify-between items-center ${
               isDomesticMode 
@@ -360,31 +368,49 @@ export default function App() {
             </div>
           )}
 
-          {/* Expense List */}
+          {/* Expense List Header with Filter & Sort */}
           <div className="px-4 pb-12 flex-1">
             <div className="flex items-center justify-between mb-3 px-1">
               <h4 className="font-bold text-slate-700 text-sm">账单流水</h4>
-              <div className="flex gap-2">
-                <button 
-                  onClick={() => toggleSort('date')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold transition-all border ${
-                    sortConfig.field === 'date' 
-                      ? 'bg-blue-100 text-blue-700 border-blue-200' 
-                      : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  日期 {sortConfig.field === 'date' && (sortConfig.order === 'asc' ? '↑' : '↓')}
-                </button>
-                <button 
-                  onClick={() => toggleSort('amount')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold transition-all border ${
-                    sortConfig.field === 'amount' 
-                      ? 'bg-blue-100 text-blue-700 border-blue-200' 
-                      : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  金额 {sortConfig.field === 'amount' && (sortConfig.order === 'asc' ? '↑' : '↓')}
-                </button>
+              <div className="flex gap-2 items-center">
+                {/* Category Filter Dropdown */}
+                <div className="flex items-center gap-1 bg-white border border-slate-200 px-2.5 py-1 rounded-full text-[10px] font-bold text-slate-500 hover:border-blue-300 transition-colors shadow-sm relative group">
+                  <Filter className="w-3 h-3 text-slate-400" />
+                  <select 
+                    value={categoryFilter} 
+                    onChange={(e) => setCategoryFilter(e.target.value as any)}
+                    className="bg-transparent outline-none appearance-none cursor-pointer pr-4"
+                  >
+                    <option value="全部">全部支出</option>
+                    {Object.keys(CATEGORIES).map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 pointer-events-none" />
+                </div>
+
+                <div className="flex gap-1">
+                  <button 
+                    onClick={() => toggleSort('date')}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold transition-all border ${
+                      sortConfig.field === 'date' 
+                        ? 'bg-blue-100 text-blue-700 border-blue-200' 
+                        : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    日期 {sortConfig.field === 'date' && (sortConfig.order === 'asc' ? '↑' : '↓')}
+                  </button>
+                  <button 
+                    onClick={() => toggleSort('amount')}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold transition-all border ${
+                      sortConfig.field === 'amount' 
+                        ? 'bg-blue-100 text-blue-700 border-blue-200' 
+                        : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    金额 {sortConfig.field === 'amount' && (sortConfig.order === 'asc' ? '↑' : '↓')}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -392,7 +418,9 @@ export default function App() {
               {sortedExpenses.length === 0 ? (
                 <div className="text-center py-12 flex flex-col items-center gap-3">
                   <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center text-3xl opacity-50 grayscale">✈️</div>
-                  <div className="text-slate-400 text-sm font-medium">还没有记账，点击右下角开始吧</div>
+                  <div className="text-slate-400 text-sm font-medium">
+                    {categoryFilter === '全部' ? '还没有记账，点击右下角开始吧' : `暂无 ${categoryFilter} 类支出记录`}
+                  </div>
                 </div>
               ) : (
                 sortedExpenses.map(expense => (
@@ -405,7 +433,7 @@ export default function App() {
                     className="bg-white rounded-xl p-4 flex items-center justify-between active:scale-[0.98] transition-all cursor-pointer shadow-sm border border-slate-100 hover:border-blue-100 hover:shadow-md"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 flex-shrink-0 rounded-full bg-slate-50 flex items-center justify-center text-xl shadow-inner border border-slate-100 group-hover:bg-blue-50">
+                      <div className="w-10 h-10 flex-shrink-0 rounded-full bg-slate-50 flex items-center justify-center text-xl shadow-inner border border-slate-100">
                         {CATEGORIES[expense.category]?.icon || '📦'}
                       </div>
                       <div className="flex-1 min-w-0">
@@ -445,11 +473,11 @@ export default function App() {
              <Layers className="w-10 h-10 opacity-20" />
           </div>
           <p className="text-sm font-black text-slate-500 mb-1">开启一段新的旅程</p>
-          <p className="text-xs opacity-60">点击顶部功能栏的 <span className="inline-block p-1 bg-blue-50 text-blue-500 rounded-md"><Plus className="w-3 h-3" /></span> 按钮来创建你的第一本旅行账本</p>
+          <p className="text-xs opacity-60">点击顶部功能栏的 <Plus className="w-3 h-3 inline-block" /> 按钮来创建旅行账本</p>
         </div>
       )}
 
-      {/* FAB - Hidden in history mode to avoid confusion */}
+      {/* FAB */}
       {viewMode === 'main' && activeBook && (
         <button 
           onClick={() => {
@@ -489,7 +517,7 @@ export default function App() {
             </button>
             <button 
               onClick={() => {
-                if (window.confirm('确定要彻底删除此账本吗？所有记账数据将无法找回。')) {
+                if (window.confirm('确定要彻底删除此账本吗？')) {
                   handleDeleteBook(activeBook!.id);
                 }
               }}
@@ -502,30 +530,12 @@ export default function App() {
         </div>
       </Modal>
 
-      <Modal 
-        isOpen={isExpenseModalOpen} 
-        onClose={() => {
-          setIsExpenseModalOpen(false);
-          setEditingExpense(null);
-        }} 
-        title={editingExpense ? "修改流水" : "记录一笔支出"}
-      >
-        {activeBook && (
-          <ExpenseForm 
-            initialValues={editingExpense || undefined}
-            activeBook={activeBook}
-            onSubmit={handleSaveExpense}
-          />
-        )}
+      <Modal isOpen={isExpenseModalOpen} onClose={() => { setIsExpenseModalOpen(false); setEditingExpense(null); }} title={editingExpense ? "修改流水" : "记录支出"}>
+        {activeBook && <ExpenseForm initialValues={editingExpense || undefined} activeBook={activeBook} onSubmit={handleSaveExpense} />}
       </Modal>
 
       <Modal isOpen={isExchangeModalOpen} onClose={() => setIsExchangeModalOpen(false)} title="汇率管理">
-        {activeBook && (
-          <ExchangeForm 
-            currencies={activeBook.currencies}
-            onSave={handleUpdateRates}
-          />
-        )}
+        {activeBook && <ExchangeForm currencies={activeBook.currencies} onSave={handleUpdateRates} />}
       </Modal>
 
       <Modal isOpen={isDetailModalOpen} onClose={() => setIsDetailModalOpen(false)} title="流水详情">
@@ -545,52 +555,15 @@ export default function App() {
                  </div>
               )}
             </div>
-            
             <div className="space-y-4 px-2">
-               <div className="flex justify-between items-center text-sm">
-                  <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">消费日期</span>
-                  <span className="text-slate-800 font-black">{selectedExpenseForDetail.date}</span>
-               </div>
-               <div className="flex justify-between items-center text-sm">
-                  <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">分类/项目</span>
-                  <span className="text-slate-800 font-black">
-                    {selectedExpenseForDetail.category}
-                    {selectedExpenseForDetail.subCategory && <span className="text-blue-500 ml-1">#{selectedExpenseForDetail.subCategory}</span>}
-                  </span>
-               </div>
-               <div className="flex justify-between items-center text-sm">
-                  <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">支付方式</span>
-                  <span className="text-slate-800 font-black flex items-center gap-1.5">
-                    {selectedExpenseForDetail.paymentMethod === '信用卡' ? <CreditCard className="w-4 h-4" /> : <Banknote className="w-4 h-4" />}
-                    {selectedExpenseForDetail.paymentMethod}
-                  </span>
-               </div>
-               {selectedExpenseForDetail.remark && (
-                 <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 italic text-slate-600 text-sm">
-                   “{selectedExpenseForDetail.remark}”
-                 </div>
-               )}
+               <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">消费日期</span><span className="text-slate-800 font-black">{selectedExpenseForDetail.date}</span></div>
+               <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">分类/项目</span><span className="text-slate-800 font-black">{selectedExpenseForDetail.category}{selectedExpenseForDetail.subCategory && <span className="text-blue-500 ml-1">#{selectedExpenseForDetail.subCategory}</span>}</span></div>
+               <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">支付方式</span><span className="text-slate-800 font-black">{selectedExpenseForDetail.paymentMethod}</span></div>
+               {selectedExpenseForDetail.remark && <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 italic text-slate-600 text-sm">“{selectedExpenseForDetail.remark}”</div>}
             </div>
-
             <div className="pt-6 flex gap-3">
-              <button 
-                onClick={() => {
-                  setEditingExpense(selectedExpenseForDetail);
-                  setIsDetailModalOpen(false);
-                  setIsExpenseModalOpen(true);
-                }}
-                className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-lg active:scale-95 transition-all text-sm flex items-center justify-center gap-2"
-              >
-                ✏️ 修改此条
-              </button>
-              <button 
-                onClick={() => {
-                  if (confirm('确定要删除吗？')) handleDeleteExpense(selectedExpenseForDetail.id);
-                }}
-                className="flex-1 py-4 bg-red-50 text-red-600 rounded-2xl font-black active:scale-95 transition-all text-sm flex items-center justify-center gap-2"
-              >
-                🗑️ 彻底删除
-              </button>
+              <button onClick={() => { setEditingExpense(selectedExpenseForDetail); setIsDetailModalOpen(false); setIsExpenseModalOpen(true); }} className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-lg active:scale-95 transition-all text-sm">✏️ 修改</button>
+              <button onClick={() => { if (confirm('确定删除？')) handleDeleteExpense(selectedExpenseForDetail.id); }} className="flex-1 py-4 bg-red-50 text-red-600 rounded-2xl font-black active:scale-95 transition-all text-sm">🗑️ 删除</button>
             </div>
           </div>
         )}
@@ -605,92 +578,37 @@ function BookForm({ onSubmit }: { onSubmit: (name: string, countries: string[]) 
   const [name, setName] = useState('');
   const [selectedCountries, setSelectedCountries] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(false);
-
-  const toggleCountry = (country: string) => {
-    setSelectedCountries(prev => 
-      prev.includes(country) ? prev.filter(c => c !== country) : [...prev, country]
-    );
-  };
-
-  const displayedCountries = useMemo(() => {
-    return showAll ? COUNTRIES : COUNTRIES.slice(0, 10);
-  }, [showAll]);
+  const toggleCountry = (country: string) => setSelectedCountries(prev => prev.includes(country) ? prev.filter(c => c !== country) : [...prev, country]);
+  const displayedCountries = useMemo(() => showAll ? COUNTRIES : COUNTRIES.slice(0, 10), [showAll]);
 
   return (
     <div className="space-y-6">
       <div>
         <label className="block text-sm font-black text-slate-700 mb-2">旅行/账本名称</label>
-        <input 
-          autoFocus
-          className="w-full p-4 rounded-xl bg-slate-50 border border-slate-200 outline-none focus:ring-2 focus:ring-blue-500 font-black transition-all"
-          placeholder="如：2024 春季日本赏樱之旅"
-          value={name}
-          onChange={e => setName(e.target.value)}
-        />
+        <input autoFocus className="w-full p-4 rounded-xl bg-slate-50 border border-slate-200 outline-none focus:ring-2 focus:ring-blue-500 font-black transition-all" placeholder="如：2024 日本赏樱之旅" value={name} onChange={e => setName(e.target.value)} />
       </div>
       <div>
         <label className="block text-sm font-black text-slate-700 mb-2">选择目的地 (多选)</label>
         <div className="flex flex-wrap gap-2 max-h-[30vh] overflow-y-auto pr-1">
-          {displayedCountries.map(c => (
-            <button
-              key={c.name}
-              onClick={() => toggleCountry(c.name)}
-              className={`px-4 py-2.5 rounded-xl border-2 text-sm font-black transition-all ${
-                selectedCountries.includes(c.name) 
-                  ? 'bg-blue-600 border-blue-600 text-white shadow-md' 
-                  : 'bg-white border-slate-100 text-slate-600 hover:border-blue-200'
-              }`}
-            >
-              {c.name}
-            </button>
-          ))}
-          {!showAll && (
-            <button
-              onClick={() => setShowAll(true)}
-              className="px-4 py-2.5 rounded-xl border-2 border-dashed border-slate-300 text-slate-400 text-sm font-black hover:border-blue-400 hover:text-blue-500 transition-colors flex items-center gap-1"
-            >
-              <Plus className="w-4 h-4" />
-              显示更多
-            </button>
-          )}
+          {displayedCountries.map(c => <button key={c.name} onClick={() => toggleCountry(c.name)} className={`px-4 py-2.5 rounded-xl border-2 text-sm font-black transition-all ${selectedCountries.includes(c.name) ? 'bg-blue-600 border-blue-600 text-white shadow-md' : 'bg-white border-slate-100 text-slate-600 hover:border-blue-200'}`}>{c.name}</button>)}
+          {!showAll && <button onClick={() => setShowAll(true)} className="px-4 py-2.5 rounded-xl border-2 border-dashed border-slate-300 text-slate-400 text-sm font-black hover:border-blue-400 transition-colors flex items-center gap-1"><Plus className="w-4 h-4" />更多</button>}
         </div>
       </div>
-      <button 
-        disabled={!name || selectedCountries.length === 0}
-        onClick={() => onSubmit(name, selectedCountries)}
-        className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black disabled:opacity-50 shadow-xl active:scale-[0.98] transition-all text-base"
-      >
-        生成旅行账本
-      </button>
+      <button disabled={!name || selectedCountries.length === 0} onClick={() => onSubmit(name, selectedCountries)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black disabled:opacity-50 shadow-xl active:scale-[0.98] transition-all text-base">生成账本</button>
     </div>
   );
 }
 
 function ExpenseForm({ initialValues, activeBook, onSubmit }: { initialValues?: Expense, activeBook: Book, onSubmit: (data: Partial<Expense>) => void }) {
   const isDomestic = activeBook.countries.length === 1 && activeBook.countries[0] === '中国';
-  
-  const [formData, setFormData] = useState<Partial<Expense>>(initialValues || {
-    date: new Date().toISOString().split('T')[0],
-    category: '餐饮',
-    currency: (Object.keys(activeBook.currencies)[0] as CurrencyCode) || 'CNY',
-    paymentMethod: '现金',
-    skipRate: false,
-    rate: 1,
-  });
-
+  const [formData, setFormData] = useState<Partial<Expense>>(initialValues || { date: new Date().toISOString().split('T')[0], category: '餐饮', currency: (Object.keys(activeBook.currencies)[0] as CurrencyCode) || 'CNY', paymentMethod: '现金', skipRate: false, rate: 1 });
   const currencyOptions = useMemo(() => {
     const keys = Object.keys(activeBook.currencies) as CurrencyCode[];
-    if (!isDomestic && !keys.includes('CNY')) {
-      return [...keys, 'CNY' as CurrencyCode];
-    }
-    return keys;
+    return !isDomestic && !keys.includes('CNY') ? [...keys, 'CNY' as CurrencyCode] : keys;
   }, [activeBook.currencies, isDomestic]);
 
   useEffect(() => {
-    if (!initialValues) {
-      const rate = formData.currency === 'CNY' ? 1 : (activeBook.currencies[formData.currency!] || 1);
-      setFormData(prev => ({ ...prev, rate }));
-    }
+    if (!initialValues) setFormData(prev => ({ ...prev, rate: prev.currency === 'CNY' ? 1 : (activeBook.currencies[prev.currency!] || 1) }));
   }, [formData.currency, activeBook.currencies, initialValues]);
 
   const catConfig = CATEGORIES[formData.category as CategoryType] || CATEGORIES['其他'];
@@ -698,134 +616,18 @@ function ExpenseForm({ initialValues, activeBook, onSubmit }: { initialValues?: 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-[10px] font-black text-slate-400 uppercase mb-1">日期</label>
-          <input 
-            type="date"
-            className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black focus:ring-1 focus:ring-blue-300 outline-none"
-            value={formData.date}
-            onChange={e => setFormData({ ...formData, date: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] font-black text-slate-400 uppercase mb-1">方式</label>
-          <div className="flex gap-1">
-            {(['信用卡', '现金', '其他'] as PaymentMethod[]).map(pm => (
-              <button
-                key={pm}
-                onClick={() => setFormData({ ...formData, paymentMethod: pm })}
-                className={`flex-1 p-2 rounded-lg border font-black text-[10px] transition-all ${
-                  formData.paymentMethod === pm 
-                    ? 'bg-blue-600 border-blue-600 text-white shadow-sm' 
-                    : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
-                }`}
-              >
-                {pm}
-              </button>
-            ))}
-          </div>
-        </div>
+        <div><label className="text-[10px] font-black text-slate-400 uppercase">日期</label><input type="date" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black" value={formData.date} onChange={e => setFormData({ ...formData, date: e.target.value })} /></div>
+        <div><label className="text-[10px] font-black text-slate-400 uppercase">方式</label><div className="flex gap-1">{(['现金', '信用卡', '其他'] as PaymentMethod[]).map(pm => <button key={pm} onClick={() => setFormData({ ...formData, paymentMethod: pm })} className={`flex-1 p-2 rounded-lg border font-black text-[10px] ${formData.paymentMethod === pm ? 'bg-blue-600 text-white' : 'bg-white text-slate-500'}`}>{pm}</button>)}</div></div>
       </div>
-
       <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-[10px] font-black text-slate-400 uppercase mb-1">币种</label>
-          <select 
-            className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black appearance-none outline-none focus:ring-1 focus:ring-blue-300"
-            value={formData.currency}
-            onChange={e => setFormData({ ...formData, currency: e.target.value as CurrencyCode })}
-          >
-            {currencyOptions.map(c => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-[10px] font-black text-slate-400 uppercase mb-1">金额</label>
-          <input 
-            type="number"
-            autoFocus={!initialValues}
-            className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none text-lg"
-            placeholder="0.00"
-            value={formData.amount || ''}
-            onChange={e => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })}
-          />
-        </div>
+        <div><label className="text-[10px] font-black text-slate-400 uppercase">币种</label><select className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black" value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as CurrencyCode })}>{currencyOptions.map(c => <option key={c} value={c}>{c}</option>)}</select></div>
+        <div><label className="text-[10px] font-black text-slate-400 uppercase">金额</label><input type="number" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-slate-800 text-lg" placeholder="0.00" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} /></div>
       </div>
-
-      {!isDomestic && (
-        <div className="flex items-center justify-between p-3 bg-indigo-50/50 rounded-xl border border-indigo-100">
-          <div className="flex flex-col">
-             <span className="text-[10px] font-black text-indigo-500 mb-0.5">参考汇率</span>
-             <span className="text-sm font-black text-indigo-800">1 {formData.currency} = {formData.rate} CNY</span>
-          </div>
-          <label className="flex items-center gap-2 text-[11px] font-bold text-indigo-600 cursor-pointer">
-            <input 
-              type="checkbox"
-              checked={formData.skipRate}
-              onChange={e => setFormData({ ...formData, skipRate: e.target.checked })}
-              className="w-4 h-4 rounded border-indigo-300 text-indigo-600"
-            />
-            不计入总额
-          </label>
-        </div>
-      )}
-
-      <div>
-        <label className="block text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">主分类</label>
-        <div className="flex overflow-x-auto gap-2 py-1 horizontal-scroll">
-          {Object.keys(CATEGORIES).map(cat => (
-            <button
-              key={cat}
-              onClick={() => setFormData({ ...formData, category: cat as CategoryType, subCategory: undefined, platform: undefined })}
-              className={`flex-shrink-0 px-4 py-2.5 rounded-2xl text-[11px] font-black flex flex-col items-center gap-1 transition-all border ${
-                formData.category === cat 
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm' 
-                  : 'bg-slate-50 text-slate-500 border-slate-100 hover:border-blue-100'
-              }`}
-            >
-              <span className="text-2xl">{CATEGORIES[cat as CategoryType]?.icon || '📦'}</span>
-              <span>{cat}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {catConfig.subCategories && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          {catConfig.subCategories.map(sub => (
-            <button
-              key={sub}
-              onClick={() => setFormData({ ...formData, subCategory: sub })}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-black border transition-all ${
-                formData.subCategory === sub 
-                  ? 'bg-blue-100 border-blue-400 text-blue-800' 
-                  : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
-              }`}
-            >
-              {sub}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div>
-        <label className="block text-[10px] font-black text-slate-400 uppercase mb-1">备注说明</label>
-        <textarea 
-          className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-          placeholder="在哪儿花的？花了些啥？"
-          rows={2}
-          value={formData.remark}
-          onChange={e => setFormData({ ...formData, remark: e.target.value })}
-        />
-      </div>
-
-      <button 
-        onClick={() => onSubmit(formData)}
-        className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black shadow-xl hover:bg-blue-700 active:scale-95 transition-all text-base mt-2"
-      >
-        保存这笔账
-      </button>
+      {!isDomestic && <div className="flex items-center justify-between p-3 bg-indigo-50 rounded-xl border border-indigo-100"><span className="text-sm font-black text-indigo-800">1 {formData.currency} = {formData.rate} CNY</span><label className="text-[11px] font-bold text-indigo-600 cursor-pointer"><input type="checkbox" checked={formData.skipRate} onChange={e => setFormData({ ...formData, skipRate: e.target.checked })} className="mr-2" />不计总额</label></div>}
+      <div><label className="text-[10px] font-black text-slate-400 uppercase mb-2 block">主分类</label><div className="flex overflow-x-auto gap-2 py-1 horizontal-scroll">{Object.keys(CATEGORIES).map(cat => <button key={cat} onClick={() => setFormData({ ...formData, category: cat as CategoryType, subCategory: undefined })} className={`flex-shrink-0 px-4 py-2.5 rounded-2xl text-[11px] font-black flex flex-col items-center border ${formData.category === cat ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-500'}`}><span className="text-2xl">{CATEGORIES[cat as CategoryType]?.icon}</span>{cat}</button>)}</div></div>
+      {catConfig.subCategories && <div className="flex flex-wrap gap-2">{catConfig.subCategories.map(sub => <button key={sub} onClick={() => setFormData({ ...formData, subCategory: sub })} className={`px-3 py-1.5 rounded-lg text-[10px] font-black border ${formData.subCategory === sub ? 'bg-blue-100 text-blue-800' : 'bg-white text-slate-500'}`}>{sub}</button>)}</div>}
+      <textarea className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black" placeholder="备注..." rows={2} value={formData.remark} onChange={e => setFormData({ ...formData, remark: e.target.value })} />
+      <button onClick={() => onSubmit(formData)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black shadow-xl active:scale-95 transition-all">保存记录</button>
     </div>
   );
 }
@@ -833,102 +635,20 @@ function ExpenseForm({ initialValues, activeBook, onSubmit }: { initialValues?: 
 function ExchangeForm({ currencies, onSave }: { currencies: Record<string, number>, onSave: (newRates: Record<string, number>) => void }) {
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(Object.keys(currencies).find(k => k !== 'CNY') as CurrencyCode || 'USD');
   const [entries, setEntries] = useState<ExchangeEntry[]>([{ amount: 0, rate: currencies[selectedCurrency] || 1 }]);
-  const [currentRates, setCurrentRates] = useState(currencies);
-
   const weightedAverage = useMemo(() => {
     const totalAmount = entries.reduce((acc, e) => acc + e.amount, 0);
     if (totalAmount === 0) return entries[0].rate;
-    const totalCny = entries.reduce((acc, e) => acc + (e.amount * (e.rate || 0)), 0);
-    return parseFloat((totalCny / totalAmount).toFixed(6));
+    return parseFloat((entries.reduce((acc, e) => acc + (e.amount * e.rate), 0) / totalAmount).toFixed(6));
   }, [entries]);
 
-  const addEntry = () => setEntries([...entries, { amount: 0, rate: weightedAverage }]);
-  const removeEntry = (index: number) => setEntries(entries.filter((_, i) => i !== index));
-  const updateEntry = (index: number, field: keyof ExchangeEntry, value: number) => {
-    setEntries(entries.map((e, i) => i === index ? { ...e, [field]: value } : e));
-  };
-
-  const handleSaveCurrency = () => {
-    const nextRates = { ...currentRates, [selectedCurrency]: weightedAverage };
-    setCurrentRates(nextRates);
-    onSave(nextRates);
-  };
+  const updateEntry = (index: number, field: keyof ExchangeEntry, value: number) => setEntries(entries.map((e, i) => i === index ? { ...e, [field]: value } : e));
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-200 shadow-inner">
-        <label className="text-sm font-black text-slate-700 whitespace-nowrap">币种管理:</label>
-        <select 
-          className="flex-1 p-2.5 rounded-xl border border-slate-200 bg-white font-black outline-none focus:ring-1 focus:ring-blue-300"
-          value={selectedCurrency}
-          onChange={e => {
-            const nextCur = e.target.value as CurrencyCode;
-            setSelectedCurrency(nextCur);
-            setEntries([{ amount: 0, rate: currentRates[nextCur] || 1 }]);
-          }}
-        >
-          {Object.keys(currencies).filter(c => c !== 'CNY').map(c => (
-            <option key={c} value={c}>{c}</option>
-          ))}
-        </select>
-      </div>
-
-      <div className="space-y-3 max-h-[40vh] overflow-y-auto pr-1">
-        <div className="text-[10px] font-black text-slate-400 px-1 uppercase tracking-widest">多笔兑换加权计算</div>
-        {entries.map((entry, index) => (
-          <div key={index} className="flex gap-2 items-end bg-white p-4 rounded-2xl border border-slate-100 shadow-sm transition-all hover:border-blue-100">
-            <div className="flex-1">
-              <label className="text-[10px] font-black text-slate-400 mb-1.5 ml-1">换汇金额 ({selectedCurrency})</label>
-              <input 
-                type="number"
-                className="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-black focus:ring-1 focus:ring-blue-300 outline-none"
-                placeholder="0.00"
-                value={entry.amount || ''}
-                onChange={e => updateEntry(index, 'amount', parseFloat(e.target.value) || 0)}
-              />
-            </div>
-            <div className="flex-1">
-              <label className="text-[10px] font-black text-slate-400 mb-1.5 ml-1">成交汇率 (对 CNY)</label>
-              <input 
-                type="number"
-                className="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-black focus:ring-1 focus:ring-blue-300 outline-none"
-                placeholder="汇率"
-                value={entry.rate || ''}
-                onChange={e => updateEntry(index, 'rate', parseFloat(e.target.value) || 0)}
-              />
-            </div>
-            <button 
-              disabled={entries.length === 1}
-              onClick={() => removeEntry(index)}
-              className="p-3 rounded-xl text-red-400 hover:bg-red-50 disabled:opacity-0 transition-colors"
-            >
-              <Trash2 className="w-5 h-5" />
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <button 
-        onClick={addEntry}
-        className="w-full py-3 border-2 border-dashed border-slate-200 rounded-2xl text-slate-400 text-xs font-black hover:border-blue-300 hover:text-blue-500 transition-colors bg-white/50"
-      >
-        + 新增一笔换汇流水
-      </button>
-
-      <div className="p-5 bg-blue-600 rounded-2xl text-white shadow-xl shadow-blue-100">
-        <div className="flex justify-between items-center">
-          <div className="min-w-0 pr-4">
-            <div className="text-[10px] font-black opacity-75 mb-1 uppercase tracking-widest">结算加权参考价</div>
-            <div className="text-xl font-black tracking-tight truncate">1 {selectedCurrency} = {weightedAverage} CNY</div>
-          </div>
-          <button 
-            onClick={handleSaveCurrency}
-            className="flex-shrink-0 px-6 py-3 bg-white text-blue-600 rounded-xl font-black active:scale-95 transition-all shadow-lg text-sm"
-          >
-            保存应用
-          </button>
-        </div>
-      </div>
+      <select className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-black" value={selectedCurrency} onChange={e => { const cur = e.target.value as CurrencyCode; setSelectedCurrency(cur); setEntries([{ amount: 0, rate: currencies[cur] || 1 }]); }}>{Object.keys(currencies).filter(c => c !== 'CNY').map(c => <option key={c} value={c}>{c}</option>)}</select>
+      <div className="space-y-3 max-h-[40vh] overflow-y-auto">{entries.map((entry, index) => <div key={index} className="flex gap-2 items-end bg-white p-4 rounded-2xl border border-slate-100 shadow-sm"><div className="flex-1"><label className="text-[10px] font-black text-slate-400">金额</label><input type="number" className="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-black" value={entry.amount || ''} onChange={e => updateEntry(index, 'amount', parseFloat(e.target.value) || 0)} /></div><div className="flex-1"><label className="text-[10px] font-black text-slate-400">汇率</label><input type="number" className="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-black" value={entry.rate || ''} onChange={e => updateEntry(index, 'rate', parseFloat(e.target.value) || 0)} /></div><button disabled={entries.length === 1} onClick={() => setEntries(entries.filter((_, i) => i !== index))} className="p-3 rounded-xl text-red-400"><Trash2 className="w-5 h-5" /></button></div>)}</div>
+      <button onClick={() => setEntries([...entries, { amount: 0, rate: weightedAverage }])} className="w-full py-3 border-2 border-dashed border-slate-200 rounded-2xl text-slate-400 text-xs font-black">+ 新增兑换</button>
+      <div className="p-5 bg-blue-600 rounded-2xl text-white shadow-xl flex justify-between items-center"><div className="min-w-0 pr-4"><div className="text-[10px] font-black opacity-75 uppercase">加权汇率</div><div className="text-xl font-black truncate">1 {selectedCurrency} = {weightedAverage} CNY</div></div><button onClick={() => onSave({ ...currencies, [selectedCurrency]: weightedAverage })} className="px-6 py-3 bg-white text-blue-600 rounded-xl font-black text-sm shadow-lg">保存</button></div>
     </div>
   );
 }
