@@ -27,7 +27,7 @@ export interface Book {
   createdAt: number;
 }
 
-export type CategoryType = '餐饮' | '交通' | '住宿' | '购物' | '门票' | '其他';
+export type CategoryType = '餐饮' | '交通' | '住宿' | '购物' | '玩乐' | '其他';
 
 export type PaymentMethod = '信用卡' | '现金' | '其他';
 

@@ -57,29 +57,29 @@ export const CURRENCIES: Currency[] = [
 export const CATEGORIES: Record<CategoryType, CategoryConfig> = {
   '餐饮': {
     icon: '🍜',
-    subCategories: ['早餐', '午餐', '晚餐', '零食饮料', '夜宵'],
+    subCategories: ['早餐', '午餐', '晚餐', '零食饮料', '夜宵', '其他'],
   },
   '交通': {
     icon: '✈️',
-    subCategories: ['飞机', '火车', '市内交通', '租车/打车'],
+    subCategories: ['飞机', '火车', '市内交通', '租车/打车', '其他'],
     platforms: ['携程', '飞猪', '同程', '12306', '官网', '其他'],
   },
   '住宿': {
     icon: '🏨',
-    subCategories: ['酒店', '民宿', '青旅'],
+    subCategories: ['酒店', '民宿', '青旅', '其他'],
     platforms: ['Booking', 'Agoda', '携程', '飞猪', '同程', '其他'],
   },
   '购物': {
     icon: '🛍️',
-    subCategories: ['服饰', '化妆品', '纪念品', '超市'],
+    subCategories: ['服饰', '化妆品', '纪念品', '超市', '其他'],
   },
-  '门票': {
-    icon: '🎟️',
-    subCategories: ['景区', '博物馆', '演出'],
+  '玩乐': {
+    icon: '🎡',
+    subCategories: ['门票', '演出', '玩乐项目', '其他'],
   },
   '其他': {
     icon: '📦',
-    subCategories: ['保险', '电话卡', '签证费', '杂费'],
+    subCategories: ['保险', '电话卡', '签证费', '杂费', '其他'],
   },
 };
 
@@ -94,7 +94,6 @@ export const COUNTRIES = [
   { name: '法国', currency: 'EUR' },
   { name: '德国', currency: 'EUR' },
   { name: '意大利', currency: 'EUR' },
-  // --- Start of extended 42 ---
   { name: '捷克', currency: 'CZK' },
   { name: '匈牙利', currency: 'HUF' },
   { name: '澳大利亚', currency: 'AUD' },
