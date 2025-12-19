@@ -21,14 +21,18 @@ import {
   ArrowDown,
   Layers,
   ChevronUp,
-  Filter
+  Filter,
+  Wallet
 } from 'lucide-react';
 import { Book, Expense, CategoryType, CurrencyCode, PaymentMethod, ExchangeEntry } from './types';
 import { CURRENCIES, CATEGORIES, COUNTRIES } from './constants';
 
 // --- Components ---
 
-const Modal = ({ isOpen, onClose, title, children }: { isOpen: boolean, onClose: () => void, title: string, children: React.ReactNode }) => {
+/**
+ * Fix: Make children optional to avoid "property missing" errors in some TS environments when using JSX wrappers.
+ */
+const Modal = ({ isOpen, onClose, title, children }: { isOpen: boolean, onClose: () => void, title: string, children?: React.ReactNode }) => {
   if (!isOpen) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
@@ -47,6 +51,11 @@ const Modal = ({ isOpen, onClose, title, children }: { isOpen: boolean, onClose:
 
 export default function App() {
   // State
+  const [isBookModalOpen, setIsBookModalOpen] = useState<boolean>(false);
+  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState<boolean>(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
+  const [isExchangeModalOpen, setIsExchangeModalOpen] = useState<boolean>(false);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
   const [books, setBooks] = useState<Book[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
@@ -57,13 +66,6 @@ export default function App() {
   // Sorting State
   const [sortConfig, setSortConfig] = useState<{ field: 'date' | 'amount', order: 'asc' | 'desc' }>({ field: 'date', order: 'desc' });
 
-  // Modals state
-  const [isBookModalOpen, setIsBookModalOpen] = useState(false);
-  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
-  const [isExchangeModalOpen, setIsExchangeModalOpen] = useState(false);
-  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-  
   // Form states
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [selectedExpenseForDetail, setSelectedExpenseForDetail] = useState<Expense | null>(null);
@@ -231,9 +233,8 @@ export default function App() {
 
   return (
     <div className="max-w-md mx-auto min-h-screen bg-slate-50 flex flex-col relative pb-20">
-      {/* Top Header/Functional Bar with Unified Book Management */}
+      {/* Top Header */}
       <header className="bg-white px-4 pt-4 pb-3 sticky top-0 z-30 shadow-sm border-b border-slate-100 flex items-center gap-2">
-        {/* Toggle History View */}
         <button 
           onClick={() => setViewMode(viewMode === 'main' ? 'history' : 'main')}
           className={`p-2 rounded-full transition-colors flex-shrink-0 ${viewMode === 'history' ? 'bg-indigo-100 text-indigo-600' : 'hover:bg-slate-100 text-slate-500'}`}
@@ -242,7 +243,6 @@ export default function App() {
           {viewMode === 'main' ? <History className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
         </button>
 
-        {/* Book Switcher (Horizontal Scrolling) */}
         <div className="flex-1 overflow-x-auto horizontal-scroll flex items-center gap-1.5 py-1">
           {filteredBooks.length > 0 ? (
             filteredBooks.map(book => (
@@ -263,7 +263,6 @@ export default function App() {
           )}
         </div>
 
-        {/* Action Buttons */}
         <div className="flex items-center gap-1 flex-shrink-0">
           {viewMode === 'main' && (
             <button 
@@ -373,7 +372,6 @@ export default function App() {
             <div className="flex items-center justify-between mb-3 px-1">
               <h4 className="font-bold text-slate-700 text-sm">账单流水</h4>
               <div className="flex gap-2 items-center">
-                {/* Category Filter Dropdown */}
                 <div className="flex items-center gap-1 bg-white border border-slate-200 px-2.5 py-1 rounded-full text-[10px] font-bold text-slate-500 hover:border-blue-300 transition-colors shadow-sm relative group">
                   <Filter className="w-3 h-3 text-slate-400" />
                   <select 
@@ -437,14 +435,24 @@ export default function App() {
                         {CATEGORIES[expense.category]?.icon || '📦'}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="font-bold text-slate-800 text-sm truncate">
-                          {expense.category}{expense.subCategory ? `-${expense.subCategory}` : ''}
+                        {/* Line 1: Category-Subcategory-PaymentMethod */}
+                        <div className="font-bold text-slate-800 text-sm truncate flex items-center gap-2">
+                          <span>{expense.category}{expense.subCategory ? `-${expense.subCategory}` : ''}</span>
+                          <span className="flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded-md font-black">
+                            {expense.paymentMethod === '现金' && <Banknote className="w-3 h-3" />}
+                            {expense.paymentMethod === '信用卡' && <CreditCard className="w-3 h-3" />}
+                            {expense.paymentMethod}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                          <span>{expense.date.split('-').slice(1).join('-')}</span>
-                          <span>•</span>
-                          <span className="font-bold">{expense.paymentMethod}</span>
-                          {expense.remark && <span className="truncate opacity-50">• {expense.remark}</span>}
+                        {/* Line 2: Date and Remark */}
+                        <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 truncate">
+                          <span className="flex-shrink-0 font-medium">{expense.date.split('-').slice(1).join('-')}</span>
+                          {expense.remark && (
+                            <>
+                              <span className="text-slate-300">•</span>
+                              <span className="truncate italic opacity-80">{expense.remark}</span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -558,7 +566,12 @@ export default function App() {
             <div className="space-y-4 px-2">
                <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">消费日期</span><span className="text-slate-800 font-black">{selectedExpenseForDetail.date}</span></div>
                <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">分类/项目</span><span className="text-slate-800 font-black">{selectedExpenseForDetail.category}{selectedExpenseForDetail.subCategory && <span className="text-blue-500 ml-1">#{selectedExpenseForDetail.subCategory}</span>}</span></div>
-               <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">支付方式</span><span className="text-slate-800 font-black">{selectedExpenseForDetail.paymentMethod}</span></div>
+               <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">支付方式</span><span className="text-slate-800 font-black flex items-center gap-1">
+                 {selectedExpenseForDetail.paymentMethod === '现金' && <Banknote className="w-4 h-4" />}
+                 {selectedExpenseForDetail.paymentMethod === '信用卡' && <CreditCard className="w-4 h-4" />}
+                 {selectedExpenseForDetail.paymentMethod}
+               </span></div>
+               {selectedExpenseForDetail.platform && <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">预订平台</span><span className="text-indigo-600 font-black">{selectedExpenseForDetail.platform}</span></div>}
                {selectedExpenseForDetail.remark && <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 italic text-slate-600 text-sm">“{selectedExpenseForDetail.remark}”</div>}
             </div>
             <div className="pt-6 flex gap-3">
@@ -601,7 +614,15 @@ function BookForm({ onSubmit }: { onSubmit: (name: string, countries: string[]) 
 
 function ExpenseForm({ initialValues, activeBook, onSubmit }: { initialValues?: Expense, activeBook: Book, onSubmit: (data: Partial<Expense>) => void }) {
   const isDomestic = activeBook.countries.length === 1 && activeBook.countries[0] === '中国';
-  const [formData, setFormData] = useState<Partial<Expense>>(initialValues || { date: new Date().toISOString().split('T')[0], category: '餐饮', currency: (Object.keys(activeBook.currencies)[0] as CurrencyCode) || 'CNY', paymentMethod: '现金', skipRate: false, rate: 1 });
+  const [formData, setFormData] = useState<Partial<Expense>>(initialValues || { 
+    date: new Date().toISOString().split('T')[0], 
+    category: '餐饮', 
+    currency: (Object.keys(activeBook.currencies)[0] as CurrencyCode) || 'CNY', 
+    paymentMethod: '现金', 
+    skipRate: false, 
+    rate: 1 
+  });
+
   const currencyOptions = useMemo(() => {
     const keys = Object.keys(activeBook.currencies) as CurrencyCode[];
     return !isDomestic && !keys.includes('CNY') ? [...keys, 'CNY' as CurrencyCode] : keys;
@@ -613,21 +634,129 @@ function ExpenseForm({ initialValues, activeBook, onSubmit }: { initialValues?: 
 
   const catConfig = CATEGORIES[formData.category as CategoryType] || CATEGORIES['其他'];
 
+  const getPaymentIcon = (pm: PaymentMethod) => {
+    switch (pm) {
+      case '现金': return <Banknote className="w-6 h-6" />;
+      case '信用卡': return <CreditCard className="w-6 h-6" />;
+      default: return <Wallet className="w-6 h-6" />;
+    }
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3">
-        <div><label className="text-[10px] font-black text-slate-400 uppercase">日期</label><input type="date" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black" value={formData.date} onChange={e => setFormData({ ...formData, date: e.target.value })} /></div>
-        <div><label className="text-[10px] font-black text-slate-400 uppercase">方式</label><div className="flex gap-1">{(['现金', '信用卡', '其他'] as PaymentMethod[]).map(pm => <button key={pm} onClick={() => setFormData({ ...formData, paymentMethod: pm })} className={`flex-1 p-2 rounded-lg border font-black text-[10px] ${formData.paymentMethod === pm ? 'bg-blue-600 text-white' : 'bg-white text-slate-500'}`}>{pm}</button>)}</div></div>
+        <div>
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">日期</label>
+          <input type="date" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black" value={formData.date} onChange={e => setFormData({ ...formData, date: e.target.value })} />
+        </div>
+        <div>
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">支付方式</label>
+          <div className="flex gap-1">
+            {(['现金', '信用卡', '其他'] as PaymentMethod[]).map(pm => (
+              <button 
+                key={pm} 
+                onClick={() => setFormData({ ...formData, paymentMethod: pm })} 
+                className={`flex-1 p-2 py-3 rounded-xl border flex flex-col items-center gap-1 transition-all ${
+                  formData.paymentMethod === pm 
+                    ? 'bg-blue-600 border-blue-600 text-white shadow-md scale-[1.05]' 
+                    : 'bg-white border-slate-200 text-slate-400 hover:bg-slate-50'
+                }`}
+              >
+                {getPaymentIcon(pm)}
+                <span className="text-[9px] font-black">{pm}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
+
       <div className="grid grid-cols-2 gap-3">
-        <div><label className="text-[10px] font-black text-slate-400 uppercase">币种</label><select className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black" value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as CurrencyCode })}>{currencyOptions.map(c => <option key={c} value={c}>{c}</option>)}</select></div>
-        <div><label className="text-[10px] font-black text-slate-400 uppercase">金额</label><input type="number" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-slate-800 text-lg" placeholder="0.00" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} /></div>
+        <div>
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">币种</label>
+          <select className="w-full p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black appearance-none" value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as CurrencyCode })}>{currencyOptions.map(c => <option key={c} value={c}>{c}</option>)}</select>
+        </div>
+        <div>
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">金额</label>
+          <input type="number" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-slate-800 text-xl" placeholder="0.00" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} />
+        </div>
       </div>
-      {!isDomestic && <div className="flex items-center justify-between p-3 bg-indigo-50 rounded-xl border border-indigo-100"><span className="text-sm font-black text-indigo-800">1 {formData.currency} = {formData.rate} CNY</span><label className="text-[11px] font-bold text-indigo-600 cursor-pointer"><input type="checkbox" checked={formData.skipRate} onChange={e => setFormData({ ...formData, skipRate: e.target.checked })} className="mr-2" />不计总额</label></div>}
-      <div><label className="text-[10px] font-black text-slate-400 uppercase mb-2 block">主分类</label><div className="flex overflow-x-auto gap-2 py-1 horizontal-scroll">{Object.keys(CATEGORIES).map(cat => <button key={cat} onClick={() => setFormData({ ...formData, category: cat as CategoryType, subCategory: undefined })} className={`flex-shrink-0 px-4 py-2.5 rounded-2xl text-[11px] font-black flex flex-col items-center border ${formData.category === cat ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-500'}`}><span className="text-2xl">{CATEGORIES[cat as CategoryType]?.icon}</span>{cat}</button>)}</div></div>
-      {catConfig.subCategories && <div className="flex flex-wrap gap-2">{catConfig.subCategories.map(sub => <button key={sub} onClick={() => setFormData({ ...formData, subCategory: sub })} className={`px-3 py-1.5 rounded-lg text-[10px] font-black border ${formData.subCategory === sub ? 'bg-blue-100 text-blue-800' : 'bg-white text-slate-500'}`}>{sub}</button>)}</div>}
-      <textarea className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black" placeholder="备注..." rows={2} value={formData.remark} onChange={e => setFormData({ ...formData, remark: e.target.value })} />
-      <button onClick={() => onSubmit(formData)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black shadow-xl active:scale-95 transition-all">保存记录</button>
+
+      {!isDomestic && (
+        <div className="flex items-center justify-between p-3 bg-indigo-50 rounded-xl border border-indigo-100">
+          <span className="text-xs font-black text-indigo-800">1 {formData.currency} = {formData.rate} CNY</span>
+          <label className="text-[11px] font-bold text-indigo-600 cursor-pointer flex items-center gap-1.5">
+            <input type="checkbox" checked={formData.skipRate} onChange={e => setFormData({ ...formData, skipRate: e.target.checked })} className="w-4 h-4 rounded" />
+            不计总额
+          </label>
+        </div>
+      )}
+
+      <div>
+        <label className="text-[10px] font-black text-slate-400 uppercase mb-2 block tracking-widest">主分类</label>
+        <div className="flex overflow-x-auto gap-2 py-1 horizontal-scroll">
+          {Object.keys(CATEGORIES).map(cat => (
+            <button 
+              key={cat} 
+              onClick={() => setFormData({ ...formData, category: cat as CategoryType, subCategory: undefined, platform: undefined })} 
+              className={`flex-shrink-0 px-4 py-2.5 rounded-2xl text-[11px] font-black flex flex-col items-center border transition-all ${
+                formData.category === cat ? 'bg-blue-600 text-white border-blue-600 shadow-md scale-105' : 'bg-slate-50 text-slate-500 border-slate-100 hover:border-slate-300'
+              }`}
+            >
+              <span className="text-2xl mb-1">{CATEGORIES[cat as CategoryType]?.icon}</span>
+              {cat}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        {catConfig.subCategories && (
+          <div>
+            <label className="text-[10px] font-black text-slate-400 uppercase mb-2 block tracking-widest">子项</label>
+            <div className="flex flex-wrap gap-2">
+              {catConfig.subCategories.map(sub => (
+                <button 
+                  key={sub} 
+                  onClick={() => setFormData({ ...formData, subCategory: sub })} 
+                  className={`px-3 py-2 rounded-xl text-[10px] font-black border transition-all ${
+                    formData.subCategory === sub ? 'bg-blue-100 border-blue-400 text-blue-800' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
+                  }`}
+                >
+                  {sub}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {catConfig.platforms && (
+          <div>
+            <label className="text-[10px] font-black text-slate-400 uppercase mb-2 block tracking-widest">预订平台</label>
+            <div className="flex flex-wrap gap-2">
+              {catConfig.platforms.map(p => (
+                <button 
+                  key={p} 
+                  onClick={() => setFormData({ ...formData, platform: p })} 
+                  className={`px-3 py-2 rounded-xl text-[10px] font-black border transition-all ${
+                    formData.platform === p ? 'bg-indigo-100 border-indigo-400 text-indigo-800 shadow-sm' : 'bg-white border-slate-200 text-slate-500 hover:border-indigo-200'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="pt-2">
+        <label className="text-[10px] font-black text-slate-400 uppercase mb-1 block tracking-widest">备注</label>
+        <textarea className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black focus:ring-2 focus:ring-blue-500 outline-none transition-all" placeholder="补充一点说明..." rows={2} value={formData.remark} onChange={e => setFormData({ ...formData, remark: e.target.value })} />
+      </div>
+
+      <button onClick={() => onSubmit(formData)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black shadow-xl hover:bg-blue-700 active:scale-95 transition-all text-base mt-2">
+        保存记录
+      </button>
     </div>
   );
 }
