@@ -1,4 +1,3 @@
-
 import { CategoryType, CategoryConfig, Currency } from './types';
 
 export const CURRENCIES: Currency[] = [

@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Settings, 
   Plus, 
@@ -22,16 +22,23 @@ import {
   Layers,
   ChevronUp,
   Filter,
-  Wallet
+  Wallet,
+  Download,
+  Upload,
+  Menu,
+  Briefcase,
+  BookOpen,
+  Calendar,
+  Clock,
+  MapPin,
+  Map,
+  Compass
 } from 'lucide-react';
 import { Book, Expense, CategoryType, CurrencyCode, PaymentMethod, ExchangeEntry } from './types';
 import { CURRENCIES, CATEGORIES, COUNTRIES } from './constants';
 
 // --- Components ---
 
-/**
- * Fix: Make children optional to avoid "property missing" errors in some TS environments when using JSX wrappers.
- */
 const Modal = ({ isOpen, onClose, title, children }: { isOpen: boolean, onClose: () => void, title: string, children?: React.ReactNode }) => {
   if (!isOpen) return null;
   return (
@@ -51,30 +58,42 @@ const Modal = ({ isOpen, onClose, title, children }: { isOpen: boolean, onClose:
 
 export default function App() {
   // State
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [isBookModalOpen, setIsBookModalOpen] = useState<boolean>(false);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState<boolean>(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
   const [isExchangeModalOpen, setIsExchangeModalOpen] = useState<boolean>(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
+  
   const [books, setBooks] = useState<Book[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'main' | 'history'>('main');
+  const [lastNonArchivedId, setLastNonArchivedId] = useState<string | null>(null);
+  
   const [isStatsExpanded, setIsStatsExpanded] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState<CategoryType | '全部'>('全部');
-  
-  // Sorting State
   const [sortConfig, setSortConfig] = useState<{ field: 'date' | 'amount', order: 'asc' | 'desc' }>({ field: 'date', order: 'desc' });
 
-  // Form states
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [selectedExpenseForDetail, setSelectedExpenseForDetail] = useState<Expense | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Load Data
   useEffect(() => {
     const savedBooks = localStorage.getItem('tripledger_books');
     const savedExpenses = localStorage.getItem('tripledger_expenses');
-    if (savedBooks) setBooks(JSON.parse(savedBooks));
+    if (savedBooks) {
+      const parsedBooks = JSON.parse(savedBooks);
+      setBooks(parsedBooks);
+      const firstActive = parsedBooks.find((b: Book) => !b.isArchived);
+      if (firstActive) {
+        setActiveBookId(firstActive.id);
+        setLastNonArchivedId(firstActive.id);
+      } else if (parsedBooks.length > 0) {
+        setActiveBookId(parsedBooks[0].id);
+      }
+    }
     if (savedExpenses) setExpenses(JSON.parse(savedExpenses));
   }, []);
 
@@ -87,27 +106,25 @@ export default function App() {
   // Computed
   const activeBook = useMemo(() => books.find(b => b.id === activeBookId), [books, activeBookId]);
   
-  // Default to first active book if none selected
-  useEffect(() => {
-    if (!activeBookId && books.length > 0) {
-      const firstActive = books.find(b => !b.isArchived);
-      if (firstActive) setActiveBookId(firstActive.id);
-    }
-  }, [books, activeBookId]);
+  const isViewingArchived = activeBook?.isArchived || false;
 
-  const filteredBooks = useMemo(() => 
-    books.filter(b => viewMode === 'history' ? b.isArchived : !b.isArchived), 
-  [books, viewMode]);
+  const bookTotals = useMemo(() => {
+    const totals: Record<string, number> = {};
+    books.forEach(book => {
+      let total = 0;
+      expenses.filter(e => e.bookId === book.id && !e.skipRate).forEach(e => {
+        total += e.amount * (e.rate || 1);
+      });
+      totals[book.id] = total;
+    });
+    return totals;
+  }, [books, expenses]);
 
-  // Handle filtered and sorted expenses
   const sortedExpenses = useMemo(() => {
     let filtered = expenses.filter(e => e.bookId === activeBookId);
-    
-    // Apply category filter
     if (categoryFilter !== '全部') {
       filtered = filtered.filter(e => e.category === categoryFilter);
     }
-
     return [...filtered].sort((a, b) => {
       let comparison = 0;
       if (sortConfig.field === 'date') {
@@ -126,7 +143,6 @@ export default function App() {
   const totals = useMemo(() => {
     let totalCny = 0;
     const skipStats: Record<string, number> = {};
-
     expenses.filter(e => e.bookId === activeBookId).forEach(e => {
       if (e.skipRate) {
         skipStats[e.currency] = (skipStats[e.currency] || 0) + e.amount;
@@ -134,7 +150,6 @@ export default function App() {
         totalCny += e.amount * (e.rate || 1);
       }
     });
-
     return { totalCny, skipStats };
   }, [expenses, activeBookId]);
 
@@ -149,7 +164,7 @@ export default function App() {
   }, [expenses, activeBookId]);
 
   // Actions
-  const handleCreateBook = (name: string, countries: string[]) => {
+  const handleCreateBook = (name: string, countries: string[], year: string, duration: number) => {
     const newCurrencies: Record<string, number> = {};
     countries.forEach(country => {
       const config = COUNTRIES.find(c => c.name === country);
@@ -166,6 +181,8 @@ export default function App() {
     const newBook: Book = {
       id: Date.now().toString(),
       name,
+      year,
+      duration,
       countries,
       isArchived: false,
       currencies: newCurrencies,
@@ -173,19 +190,30 @@ export default function App() {
     };
     setBooks([...books, newBook]);
     setActiveBookId(newBook.id);
+    setLastNonArchivedId(newBook.id);
     setIsBookModalOpen(false);
+    setIsSidebarOpen(false);
   };
 
   const handleDeleteBook = (id: string) => {
-    setBooks(books.filter(b => b.id !== id));
+    const newBooks = books.filter(b => b.id !== id);
+    setBooks(newBooks);
     setExpenses(expenses.filter(e => e.bookId !== id));
     setIsSettingsModalOpen(false);
-    setActiveBookId(null);
+    const nextBook = newBooks.find(b => !b.isArchived) || newBooks[0];
+    setActiveBookId(nextBook?.id || null);
+    if (nextBook && !nextBook.isArchived) setLastNonArchivedId(nextBook.id);
   };
 
   const handleArchiveBook = (id: string) => {
-    setBooks(books.map(b => b.id === id ? { ...b, isArchived: !b.isArchived } : b));
+    const newBooks = books.map(b => b.id === id ? { ...b, isArchived: !b.isArchived } : b);
+    setBooks(newBooks);
     setIsSettingsModalOpen(false);
+    const firstActive = newBooks.find(b => !b.isArchived);
+    if (firstActive) {
+      setActiveBookId(firstActive.id);
+      setLastNonArchivedId(firstActive.id);
+    }
   };
 
   const handleSaveExpense = (expenseData: Partial<Expense>) => {
@@ -231,49 +259,206 @@ export default function App() {
     }
   };
 
-  return (
-    <div className="max-w-md mx-auto min-h-screen bg-slate-50 flex flex-col relative pb-20">
-      {/* Top Header */}
-      <header className="bg-white px-4 pt-4 pb-3 sticky top-0 z-30 shadow-sm border-b border-slate-100 flex items-center gap-2">
-        <button 
-          onClick={() => setViewMode(viewMode === 'main' ? 'history' : 'main')}
-          className={`p-2 rounded-full transition-colors flex-shrink-0 ${viewMode === 'history' ? 'bg-indigo-100 text-indigo-600' : 'hover:bg-slate-100 text-slate-500'}`}
-          title={viewMode === 'main' ? '查看存档' : '返回当前'}
-        >
-          {viewMode === 'main' ? <History className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
-        </button>
+  const handleExport = () => {
+    const data = { books, expenses, version: '1.0', exportAt: new Date().toISOString() };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `tripledger_backup_${new Date().toISOString().split('T')[0]}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
-        <div className="flex-1 overflow-x-auto horizontal-scroll flex items-center gap-1.5 py-1">
-          {filteredBooks.length > 0 ? (
-            filteredBooks.map(book => (
-              <button
-                key={book.id}
-                onClick={() => setActiveBookId(book.id)}
-                className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-black transition-all border whitespace-nowrap ${
-                  activeBookId === book.id 
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm' 
-                    : 'bg-slate-50 text-slate-500 border-slate-200 hover:border-blue-300'
-                }`}
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const data = JSON.parse(event.target?.result as string);
+        if (data.books && data.expenses) {
+          if (confirm('导入数据将覆盖当前所有账本和支出，确定要继续吗？')) {
+            setBooks(data.books);
+            setExpenses(data.expenses);
+            const firstActive = data.books.find((b: Book) => !b.isArchived);
+            setActiveBookId(firstActive?.id || data.books[0]?.id || null);
+            setLastNonArchivedId(firstActive?.id || null);
+            alert('导入成功！');
+            setIsSettingsModalOpen(false);
+          }
+        } else { alert('数据格式不正确'); }
+      } catch (err) { alert('文件读取失败'); }
+    };
+    reader.readAsText(file);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const selectBook = (book: Book) => {
+    setActiveBookId(book.id);
+    if (!book.isArchived) setLastNonArchivedId(book.id);
+    setIsSidebarOpen(false);
+  };
+
+  const returnToActive = () => {
+    if (lastNonArchivedId) {
+      setActiveBookId(lastNonArchivedId);
+    } else {
+      const firstActive = books.find(b => !b.isArchived);
+      if (firstActive) {
+        setActiveBookId(firstActive.id);
+        setLastNonArchivedId(firstActive.id);
+      }
+    }
+  };
+
+  return (
+    <div className="max-w-md mx-auto min-h-screen bg-slate-50 flex flex-col relative pb-20 overflow-x-hidden">
+      {/* Sidebar Overlay */}
+      {isSidebarOpen && (
+        <div 
+          className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
+      
+      {/* Sidebar Content */}
+      <aside className={`fixed inset-y-0 left-0 z-[70] w-72 bg-white shadow-2xl transition-transform duration-300 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} flex flex-col`}>
+        <div className="p-6 border-b bg-slate-50/50 flex justify-between items-center">
+          <h2 className="text-xl font-black text-slate-800">我的旅程</h2>
+          <button onClick={() => setIsSidebarOpen(false)} className="p-2 hover:bg-slate-200 rounded-full transition-colors text-slate-400">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        
+        <div className="flex-1 overflow-y-auto py-4 px-3 space-y-6">
+          {/* Active Books */}
+          <section>
+            <div className="flex items-center justify-between mb-2 px-3">
+              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">正在进行的旅行</h4>
+              <button 
+                onClick={() => { setIsBookModalOpen(true); setIsSidebarOpen(false); }}
+                className="text-blue-600 p-1 hover:bg-blue-50 rounded-full transition-colors"
+                title="新建账本"
               >
-                {book.name}
+                <Plus className="w-4 h-4" />
               </button>
-            ))
+            </div>
+            <div className="space-y-1">
+              {books.filter(b => !b.isArchived).length > 0 ? (
+                books.filter(b => !b.isArchived).map(book => (
+                  <button
+                    key={book.id}
+                    onClick={() => selectBook(book)}
+                    className={`w-full flex items-center justify-between p-4 rounded-2xl transition-all group ${
+                      activeBookId === book.id && !isViewingArchived
+                        ? 'bg-blue-600 text-white shadow-lg' 
+                        : 'hover:bg-slate-50 text-slate-700 shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 text-left">
+                      <div className={`w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center shadow-inner border ${activeBookId === book.id && !isViewingArchived ? 'bg-white/20 border-white/20' : 'bg-white border-slate-100'}`}>
+                        <Compass className={`w-5 h-5 ${activeBookId === book.id && !isViewingArchived ? 'text-white' : 'text-blue-500'}`} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold truncate text-sm flex items-center gap-1.5">
+                          {book.name}
+                          {book.year && <span className={`text-[9px] font-black px-1 rounded ${activeBookId === book.id && !isViewingArchived ? 'bg-blue-400 text-white' : 'bg-slate-200 text-slate-500'}`}>{book.year}</span>}
+                        </div>
+                        <div className={`text-[10px] font-black opacity-70 ${activeBookId === book.id && !isViewingArchived ? 'text-white' : 'text-slate-400'}`}>
+                          折算: ¥{bookTotals[book.id]?.toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+                    <div className={`text-[9px] font-black uppercase opacity-60 ml-2 whitespace-normal text-right max-w-[70px] leading-tight ${activeBookId === book.id && !isViewingArchived ? 'text-white' : 'text-slate-500'}`}>
+                      {book.countries.join(' · ')}
+                    </div>
+                  </button>
+                ))
+              ) : (
+                <div className="text-slate-300 text-[10px] italic px-4 py-2">暂无进行中的旅行</div>
+              )}
+            </div>
+          </section>
+
+          {/* Archived Books */}
+          <section>
+            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 px-3">历史足迹</h4>
+            <div className="space-y-1">
+              {books.filter(b => b.isArchived).length > 0 ? (
+                books.filter(b => b.isArchived).map(book => (
+                  <button
+                    key={book.id}
+                    onClick={() => selectBook(book)}
+                    className={`w-full flex items-center justify-between p-4 rounded-2xl transition-all group ${
+                      activeBookId === book.id && isViewingArchived
+                        ? 'bg-indigo-900 text-white shadow-lg' 
+                        : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 text-left">
+                      <div className={`w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center shadow-inner border ${activeBookId === book.id && isViewingArchived ? 'bg-white/10 border-white/10' : 'bg-slate-50 border-slate-200'}`}>
+                        <Map className={`w-5 h-5 ${activeBookId === book.id && isViewingArchived ? 'text-white' : 'text-slate-400'}`} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold truncate text-sm flex items-center gap-1.5">
+                          {book.name}
+                          {book.year && <span className={`text-[9px] font-black px-1 rounded ${activeBookId === book.id && isViewingArchived ? 'bg-indigo-800 text-white' : 'bg-slate-300 text-slate-600'}`}>{book.year}</span>}
+                        </div>
+                        <div className={`text-[10px] font-black opacity-70 ${activeBookId === book.id && isViewingArchived ? 'text-indigo-100' : 'text-slate-400'}`}>
+                          总支: ¥{bookTotals[book.id]?.toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+                    <div className={`text-[9px] font-black uppercase opacity-40 ml-2 whitespace-normal text-right max-w-[70px] leading-tight ${activeBookId === book.id && isViewingArchived ? 'text-white' : 'text-slate-600'}`}>
+                      {book.countries.join(' · ')}
+                    </div>
+                  </button>
+                ))
+              ) : (
+                <div className="text-slate-300 text-[10px] italic px-4 py-2">暂无历史记录</div>
+              )}
+            </div>
+          </section>
+        </div>
+        
+        <div className="p-4 bg-slate-50 border-t">
+          <p className="text-[10px] text-slate-400 text-center font-bold">TripLedger v1.8</p>
+        </div>
+      </aside>
+
+      {/* Main Header */}
+      <header className="bg-white px-4 pt-4 pb-3 sticky top-0 z-30 shadow-sm border-b border-slate-100 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          {isViewingArchived ? (
+            <button 
+              onClick={returnToActive}
+              className="p-2 rounded-full hover:bg-slate-100 text-slate-600 transition-colors flex items-center gap-1.5"
+              title="返回当前账本"
+            >
+              <ChevronLeft className="w-6 h-6" />
+              <span className="text-xs font-black hidden sm:inline">退出详情</span>
+            </button>
           ) : (
-            <div className="text-slate-300 text-[10px] italic py-1 whitespace-nowrap">暂无账本</div>
+            <button 
+              onClick={() => setIsSidebarOpen(true)}
+              className="p-2 rounded-full hover:bg-slate-100 text-slate-600 transition-colors"
+              title="菜单"
+            >
+              <Menu className="w-6 h-6" />
+            </button>
           )}
         </div>
 
+        <div className="flex-1 text-center min-w-0">
+          <h1 className={`text-sm font-black truncate px-2 ${isViewingArchived ? 'text-indigo-900' : 'text-slate-800'}`}>
+            {activeBook ? activeBook.name : '旅行记账'}
+            {isViewingArchived && <span className="ml-1 text-[10px] bg-indigo-100 text-indigo-700 px-1 rounded uppercase tracking-tighter">存档</span>}
+          </h1>
+        </div>
+
         <div className="flex items-center gap-1 flex-shrink-0">
-          {viewMode === 'main' && (
-            <button 
-              onClick={() => setIsBookModalOpen(true)}
-              className="p-2 rounded-full hover:bg-blue-50 text-blue-500 transition-colors border border-blue-100"
-              title="新增账本"
-            >
-              <Plus className="w-5 h-5" />
-            </button>
-          )}
-          {activeBook && !isDomesticMode && viewMode === 'main' && (
+          {activeBook && !isDomesticMode && !isViewingArchived && (
             <button 
               onClick={() => setIsExchangeModalOpen(true)} 
               className="p-2 rounded-full hover:bg-slate-100 text-blue-600 transition-colors"
@@ -282,15 +467,13 @@ export default function App() {
               <Calculator className="w-5 h-5" />
             </button>
           )}
-          {activeBook && (
-            <button 
-              onClick={() => setIsSettingsModalOpen(true)} 
-              className="p-2 rounded-full hover:bg-slate-100 text-slate-600 transition-colors"
-              title="设置"
-            >
-              <Settings className="w-5 h-5" />
-            </button>
-          )}
+          <button 
+            onClick={() => setIsSettingsModalOpen(true)} 
+            className={`p-2 rounded-full hover:bg-slate-100 text-slate-600 transition-colors ${activeBook ? '' : 'opacity-50'}`}
+            title="设置与管理"
+          >
+            <Settings className="w-5 h-5" />
+          </button>
         </div>
       </header>
 
@@ -299,23 +482,30 @@ export default function App() {
           {/* Dashboard Card */}
           <div className="px-4 py-3">
             <div className={`px-5 py-3 rounded-2xl shadow-md transition-all flex justify-between items-center ${
-              isDomesticMode 
-                ? 'bg-gradient-to-r from-orange-400 to-rose-500 shadow-orange-100' 
-                : 'bg-gradient-to-r from-blue-500 to-indigo-600 shadow-blue-100'
+              isViewingArchived
+                ? 'bg-gradient-to-r from-slate-700 to-indigo-900 shadow-indigo-100'
+                : isDomesticMode 
+                  ? 'bg-gradient-to-r from-orange-400 to-rose-500 shadow-orange-100' 
+                  : 'bg-gradient-to-r from-blue-500 to-indigo-600 shadow-blue-100'
             } text-white`}>
               <div className="flex flex-col min-w-0 pr-4">
                 <div className="text-base font-black opacity-90 uppercase tracking-tight truncate leading-tight">
-                  {isDomesticMode ? '国内游总支出' : '境外游折算总额'}
+                  {isViewingArchived ? '已存档账本总额' : isDomesticMode ? '国内游总支出' : '境外游折算总额'}
                 </div>
-                {Object.keys(totals.skipStats).length > 0 && (
-                  <div className="flex flex-wrap gap-1 mt-0.5">
-                    {Object.entries(totals.skipStats).map(([cur, amt]) => (
-                      <span key={cur} className="text-[9px] font-bold bg-white/25 rounded px-1.5 py-0.5 whitespace-nowrap">
-                        ⚠️ {cur} {amt.toLocaleString()}
-                      </span>
-                    ))}
-                  </div>
-                )}
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="text-[10px] font-black bg-black/20 rounded px-1.5 py-0.5 whitespace-nowrap">
+                    {activeBook.year}年 · {activeBook.duration}天
+                  </span>
+                  {Object.keys(totals.skipStats).length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {Object.entries(totals.skipStats).map(([cur, amt]) => (
+                        <span key={cur} className="text-[9px] font-bold bg-white/25 rounded px-1.5 py-0.5 whitespace-nowrap">
+                          ⚠️ {cur} {amt.toLocaleString()}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="text-2xl font-black text-right flex-shrink-0">
                 <span className="text-sm mr-0.5 opacity-80 font-bold">¥</span>
@@ -354,7 +544,7 @@ export default function App() {
                           </div>
                           <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
                             <div 
-                              className={`h-full rounded-full transition-all duration-700 ${isDomesticMode ? 'bg-orange-400' : 'bg-blue-400'}`}
+                              className={`h-full rounded-full transition-all duration-700 ${isViewingArchived ? 'bg-indigo-400' : isDomesticMode ? 'bg-orange-400' : 'bg-blue-400'}`}
                               style={{ width: `${Math.max(percentage, 5)}%` }}
                             />
                           </div>
@@ -435,7 +625,6 @@ export default function App() {
                         {CATEGORIES[expense.category]?.icon || '📦'}
                       </div>
                       <div className="flex-1 min-w-0">
-                        {/* Line 1: Category-Subcategory-PaymentMethod */}
                         <div className="font-bold text-slate-800 text-sm truncate flex items-center gap-2">
                           <span>{expense.category}{expense.subCategory ? `-${expense.subCategory}` : ''}</span>
                           <span className="flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded-md font-black">
@@ -444,7 +633,6 @@ export default function App() {
                             {expense.paymentMethod}
                           </span>
                         </div>
-                        {/* Line 2: Date and Remark */}
                         <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 truncate">
                           <span className="flex-shrink-0 font-medium">{expense.date.split('-').slice(1).join('-')}</span>
                           {expense.remark && (
@@ -481,12 +669,12 @@ export default function App() {
              <Layers className="w-10 h-10 opacity-20" />
           </div>
           <p className="text-sm font-black text-slate-500 mb-1">开启一段新的旅程</p>
-          <p className="text-xs opacity-60">点击顶部功能栏的 <Plus className="w-3 h-3 inline-block" /> 按钮来创建旅行账本</p>
+          <p className="text-xs opacity-60">点击左上角菜单打开侧边栏来创建旅行账本</p>
         </div>
       )}
 
       {/* FAB */}
-      {viewMode === 'main' && activeBook && (
+      {!isViewingArchived && activeBook && (
         <button 
           onClick={() => {
             setEditingExpense(null);
@@ -503,38 +691,67 @@ export default function App() {
         <BookForm onSubmit={handleCreateBook} />
       </Modal>
 
-      <Modal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} title="账本设置">
-        <div className="space-y-6">
-          <div>
-            <label className="block text-sm font-black text-slate-600 mb-2">账本名称</label>
-            <input 
-              className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-              defaultValue={activeBook?.name}
-              onBlur={(e) => {
-                if (activeBook) setBooks(books.map(b => b.id === activeBook.id ? { ...b, name: e.target.value } : b));
-              }}
-            />
-          </div>
-          <div className="grid grid-cols-1 gap-3">
-            <button 
-              onClick={() => handleArchiveBook(activeBook!.id)}
-              className="flex items-center justify-center gap-2 w-full p-3.5 rounded-xl bg-slate-100 text-slate-700 font-black text-sm hover:bg-slate-200 transition-colors"
-            >
-              <Archive className="w-5 h-5" />
-              {activeBook?.isArchived ? '从存档移出' : '移入存档 (不再显示在当前页)'}
-            </button>
-            <button 
-              onClick={() => {
-                if (window.confirm('确定要彻底删除此账本吗？')) {
-                  handleDeleteBook(activeBook!.id);
-                }
-              }}
-              className="flex items-center justify-center gap-2 w-full p-3.5 rounded-xl bg-red-50 text-red-600 font-black text-sm hover:bg-red-100 transition-colors"
-            >
-              <Trash2 className="w-5 h-5" />
-              彻底删除此账本
-            </button>
-          </div>
+      <Modal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} title="系统与账本设置">
+        <div className="space-y-8">
+          {activeBook && (
+            <section className="space-y-4">
+              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">当前账本管理</h4>
+              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-4">
+                <div>
+                  <label className="block text-sm font-black text-slate-600 mb-2">账本名称</label>
+                  <input 
+                    className="w-full p-3 rounded-xl bg-white border border-slate-200 font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    defaultValue={activeBook?.name}
+                    onBlur={(e) => {
+                      if (activeBook) setBooks(books.map(b => b.id === activeBook.id ? { ...b, name: e.target.value } : b));
+                    }}
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-3">
+                  <button 
+                    onClick={() => handleArchiveBook(activeBook!.id)}
+                    className="flex items-center justify-center gap-2 w-full p-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-black text-xs hover:bg-slate-100 transition-colors"
+                  >
+                    <Archive className="w-4 h-4" />
+                    {activeBook?.isArchived ? '从存档中移出' : '移入存档'}
+                  </button>
+                  <button 
+                    onClick={() => {
+                      if (window.confirm('确定要彻底删除此账本吗？')) {
+                        handleDeleteBook(activeBook!.id);
+                      }
+                    }}
+                    className="flex items-center justify-center gap-2 w-full p-3 rounded-xl bg-red-50 text-red-600 font-black text-xs hover:bg-red-100 transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    删除此账本
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          <section className="space-y-4">
+            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">全域数据管理</h4>
+            <div className="grid grid-cols-2 gap-3">
+              <button 
+                onClick={handleExport}
+                className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl bg-indigo-50 text-indigo-700 font-black border border-indigo-100 hover:bg-indigo-100 transition-all active:scale-95 shadow-sm"
+              >
+                <Download className="w-6 h-6" />
+                <span className="text-xs">导出全部备份</span>
+              </button>
+              <button 
+                onClick={() => fileInputRef.current?.click()}
+                className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl bg-amber-50 text-amber-700 font-black border border-amber-100 hover:bg-amber-100 transition-all active:scale-95 shadow-sm"
+              >
+                <Upload className="w-6 h-6" />
+                <span className="text-xs">导入数据恢复</span>
+                <input type="file" ref={fileInputRef} className="hidden" accept=".json" onChange={handleImport} />
+              </button>
+            </div>
+            <p className="text-[10px] text-slate-400 italic text-center px-4">建议定期导出备份文件，以防本地浏览器数据丢失。</p>
+          </section>
         </div>
       </Modal>
 
@@ -574,10 +791,12 @@ export default function App() {
                {selectedExpenseForDetail.platform && <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">预订平台</span><span className="text-indigo-600 font-black">{selectedExpenseForDetail.platform}</span></div>}
                {selectedExpenseForDetail.remark && <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 italic text-slate-600 text-sm">“{selectedExpenseForDetail.remark}”</div>}
             </div>
-            <div className="pt-6 flex gap-3">
-              <button onClick={() => { setEditingExpense(selectedExpenseForDetail); setIsDetailModalOpen(false); setIsExpenseModalOpen(true); }} className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-lg active:scale-95 transition-all text-sm">✏️ 修改</button>
-              <button onClick={() => { if (confirm('确定删除？')) handleDeleteExpense(selectedExpenseForDetail.id); }} className="flex-1 py-4 bg-red-50 text-red-600 rounded-2xl font-black active:scale-95 transition-all text-sm">🗑️ 删除</button>
-            </div>
+            {!isViewingArchived && (
+              <div className="pt-6 flex gap-3">
+                <button onClick={() => { setEditingExpense(selectedExpenseForDetail); setIsDetailModalOpen(false); setIsExpenseModalOpen(true); }} className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-lg active:scale-95 transition-all text-sm">✏️ 修改</button>
+                <button onClick={() => { if (confirm('确定删除？')) handleDeleteExpense(selectedExpenseForDetail.id); }} className="flex-1 py-4 bg-red-50 text-red-600 rounded-2xl font-black active:scale-95 transition-all text-sm">🗑️ 删除</button>
+              </div>
+            )}
           </div>
         )}
       </Modal>
@@ -587,10 +806,22 @@ export default function App() {
 
 // --- Form Sub-components ---
 
-function BookForm({ onSubmit }: { onSubmit: (name: string, countries: string[]) => void }) {
+function BookForm({ onSubmit }: { onSubmit: (name: string, countries: string[], year: string, duration: number) => void }) {
   const [name, setName] = useState('');
+  const [year, setYear] = useState(new Date().getFullYear().toString());
+  const [duration, setDuration] = useState<number>(1);
   const [selectedCountries, setSelectedCountries] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(false);
+  
+  const years = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    const result = [];
+    for (let y = currentYear + 1; y >= currentYear - 5; y--) {
+      result.push(y.toString());
+    }
+    return result;
+  }, []);
+
   const toggleCountry = (country: string) => setSelectedCountries(prev => prev.includes(country) ? prev.filter(c => c !== country) : [...prev, country]);
   const displayedCountries = useMemo(() => showAll ? COUNTRIES : COUNTRIES.slice(0, 10), [showAll]);
 
@@ -598,16 +829,72 @@ function BookForm({ onSubmit }: { onSubmit: (name: string, countries: string[]) 
     <div className="space-y-6">
       <div>
         <label className="block text-sm font-black text-slate-700 mb-2">旅行/账本名称</label>
-        <input autoFocus className="w-full p-4 rounded-xl bg-slate-50 border border-slate-200 outline-none focus:ring-2 focus:ring-blue-500 font-black transition-all" placeholder="如：2024 日本赏樱之旅" value={name} onChange={e => setName(e.target.value)} />
+        <div className="relative">
+          <Briefcase className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
+          <input 
+            autoFocus 
+            className="w-full pl-12 pr-4 py-4 rounded-xl bg-slate-50 border border-slate-200 outline-none focus:ring-2 focus:ring-blue-500 font-black transition-all" 
+            placeholder="如：2025 欧亚大陆巡游" 
+            value={name} 
+            onChange={e => setName(e.target.value)} 
+          />
+        </div>
       </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">出发年份</label>
+          <div className="relative">
+            <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 z-10" />
+            <select 
+              className="w-full pl-9 pr-8 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black appearance-none focus:ring-2 focus:ring-blue-500 outline-none"
+              value={year}
+              onChange={e => setYear(e.target.value)}
+            >
+              {years.map(y => <option key={y} value={y}>{y} 年</option>)}
+            </select>
+            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        </div>
+        <div>
+          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">预计时长 (天)</label>
+          <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 group focus-within:ring-2 focus-within:ring-blue-500 transition-all">
+            <Clock className="w-4 h-4 text-slate-400 mr-2" />
+            <input 
+              type="number" 
+              min="1"
+              className="w-full py-3 bg-transparent text-sm font-black focus:outline-none" 
+              placeholder="1" 
+              value={duration} 
+              onChange={e => setDuration(parseInt(e.target.value) || 1)} 
+            />
+          </div>
+        </div>
+      </div>
+
       <div>
-        <label className="block text-sm font-black text-slate-700 mb-2">选择目的地 (多选)</label>
-        <div className="flex flex-wrap gap-2 max-h-[30vh] overflow-y-auto pr-1">
-          {displayedCountries.map(c => <button key={c.name} onClick={() => toggleCountry(c.name)} className={`px-4 py-2.5 rounded-xl border-2 text-sm font-black transition-all ${selectedCountries.includes(c.name) ? 'bg-blue-600 border-blue-600 text-white shadow-md' : 'bg-white border-slate-100 text-slate-600 hover:border-blue-200'}`}>{c.name}</button>)}
+        <label className="block text-sm font-black text-slate-700 mb-2 flex items-center gap-2">
+          <MapPin className="w-4 h-4 text-blue-500" />
+          选择目的地 (多选)
+        </label>
+        <div className="flex flex-wrap gap-2 max-h-[25vh] overflow-y-auto pr-1">
+          {displayedCountries.map(c => (
+            <button 
+              key={c.name} 
+              onClick={() => toggleCountry(c.name)} 
+              className={`px-4 py-2.5 rounded-xl border-2 text-sm font-black transition-all flex items-center gap-2 ${
+                selectedCountries.includes(c.name) 
+                  ? 'bg-blue-600 border-blue-600 text-white shadow-md' 
+                  : 'bg-white border-slate-100 text-slate-600 hover:border-blue-200'
+              }`}
+            >
+              <span>{c.name}</span>
+            </button>
+          ))}
           {!showAll && <button onClick={() => setShowAll(true)} className="px-4 py-2.5 rounded-xl border-2 border-dashed border-slate-300 text-slate-400 text-sm font-black hover:border-blue-400 transition-colors flex items-center gap-1"><Plus className="w-4 h-4" />更多</button>}
         </div>
       </div>
-      <button disabled={!name || selectedCountries.length === 0} onClick={() => onSubmit(name, selectedCountries)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black disabled:opacity-50 shadow-xl active:scale-[0.98] transition-all text-base">生成账本</button>
+      <button disabled={!name || selectedCountries.length === 0} onClick={() => onSubmit(name, selectedCountries, year, duration)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black disabled:opacity-50 shadow-xl active:scale-[0.98] transition-all text-lg mt-2">生成旅程账本</button>
     </div>
   );
 }

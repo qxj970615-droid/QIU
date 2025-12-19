@@ -21,6 +21,8 @@ export interface ExchangeEntry {
 export interface Book {
   id: string;
   name: string;
+  year: string;
+  duration: number;
   countries: string[];
   isArchived: boolean;
   currencies: Record<string, number>; // Code -> Rate
