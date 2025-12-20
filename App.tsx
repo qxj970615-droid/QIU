@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Settings, 
   Plus, 
-  History, 
+  History as HistoryIcon, 
   Calculator, 
   ChevronRight, 
   ChevronDown,
@@ -166,16 +166,38 @@ export default function App() {
   // Actions
   const handleCreateBook = (name: string, countries: string[], year: string, duration: number) => {
     const newCurrencies: Record<string, number> = {};
+    const exchangeHistory: Record<string, ExchangeEntry[]> = {};
+
     countries.forEach(country => {
       const config = COUNTRIES.find(c => c.name === country);
       if (config) {
         const curr = CURRENCIES.find(curr => curr.code === config.currency);
-        if (curr) newCurrencies[curr.code] = curr.defaultRate;
+        if (curr) {
+          newCurrencies[curr.code] = curr.defaultRate;
+          exchangeHistory[curr.code] = [{
+            id: 'init-' + Date.now(),
+            amount: 0,
+            rate: curr.defaultRate,
+            date: new Date().toISOString().split('T')[0]
+          }];
+        }
       }
     });
-    if (countries.includes('中国')) newCurrencies['CNY'] = 1;
+
+    if (countries.includes('中国')) {
+      newCurrencies['CNY'] = 1;
+    }
+    
     if (!(countries.length === 1 && countries[0] === '中国')) {
-      newCurrencies['USD'] = newCurrencies['USD'] || 7.24;
+      if (!newCurrencies['USD']) {
+        newCurrencies['USD'] = 7.24;
+        exchangeHistory['USD'] = [{
+          id: 'init-usd-' + Date.now(),
+          amount: 0,
+          rate: 7.24,
+          date: new Date().toISOString().split('T')[0]
+        }];
+      }
     }
 
     const newBook: Book = {
@@ -186,6 +208,7 @@ export default function App() {
       countries,
       isArchived: false,
       currencies: newCurrencies,
+      exchangeHistory,
       createdAt: Date.now()
     };
     setBooks([...books, newBook]);
@@ -245,9 +268,18 @@ export default function App() {
     setIsDetailModalOpen(false);
   };
 
-  const handleUpdateRates = (newRates: Record<string, number>) => {
+  const handleUpdateRates = (currency: CurrencyCode, history: ExchangeEntry[], averageRate: number) => {
     if (!activeBookId) return;
-    setBooks(books.map(b => b.id === activeBookId ? { ...b, currencies: { ...b.currencies, ...newRates } } : b));
+    setBooks(books.map(b => {
+      if (b.id === activeBookId) {
+        return {
+          ...b,
+          currencies: { ...b.currencies, [currency]: averageRate },
+          exchangeHistory: { ...b.exchangeHistory, [currency]: history }
+        };
+      }
+      return b;
+    }));
     setIsExchangeModalOpen(false);
   };
 
@@ -423,7 +455,7 @@ export default function App() {
         </div>
         
         <div className="p-4 bg-slate-50 border-t">
-          <p className="text-[10px] text-slate-400 text-center font-bold">TripLedger v1.8</p>
+          <p className="text-[10px] text-slate-400 text-center font-bold">TripLedger v1.9</p>
         </div>
       </aside>
 
@@ -760,7 +792,7 @@ export default function App() {
       </Modal>
 
       <Modal isOpen={isExchangeModalOpen} onClose={() => setIsExchangeModalOpen(false)} title="汇率管理">
-        {activeBook && <ExchangeForm currencies={activeBook.currencies} onSave={handleUpdateRates} />}
+        {activeBook && <ExchangeForm book={activeBook} onSave={handleUpdateRates} />}
       </Modal>
 
       <Modal isOpen={isDetailModalOpen} onClose={() => setIsDetailModalOpen(false)} title="流水详情">
@@ -1048,23 +1080,169 @@ function ExpenseForm({ initialValues, activeBook, onSubmit }: { initialValues?: 
   );
 }
 
-function ExchangeForm({ currencies, onSave }: { currencies: Record<string, number>, onSave: (newRates: Record<string, number>) => void }) {
-  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(Object.keys(currencies).find(k => k !== 'CNY') as CurrencyCode || 'USD');
-  const [entries, setEntries] = useState<ExchangeEntry[]>([{ amount: 0, rate: currencies[selectedCurrency] || 1 }]);
+function ExchangeForm({ book, onSave }: { book: Book, onSave: (currency: CurrencyCode, history: ExchangeEntry[], rate: number) => void }) {
+  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(
+    (Object.keys(book.currencies).find(k => k !== 'CNY') as CurrencyCode) || 'USD'
+  );
+  
+  // Load existing entries or a default one
+  const [entries, setEntries] = useState<ExchangeEntry[]>(() => {
+    const existing = book.exchangeHistory?.[selectedCurrency];
+    return existing && existing.length > 0 ? existing : [{ 
+      id: Date.now().toString(),
+      amount: 0, 
+      rate: book.currencies[selectedCurrency] || 1,
+      date: new Date().toISOString().split('T')[0]
+    }];
+  });
+
+  // Re-load entries when currency changes
+  useEffect(() => {
+    const existing = book.exchangeHistory?.[selectedCurrency];
+    if (existing && existing.length > 0) {
+      setEntries(existing);
+    } else {
+      setEntries([{ 
+        id: Date.now().toString(),
+        amount: 0, 
+        rate: book.currencies[selectedCurrency] || 1,
+        date: new Date().toISOString().split('T')[0]
+      }]);
+    }
+  }, [selectedCurrency, book.exchangeHistory, book.currencies]);
+
   const weightedAverage = useMemo(() => {
-    const totalAmount = entries.reduce((acc, e) => acc + e.amount, 0);
-    if (totalAmount === 0) return entries[0].rate;
-    return parseFloat((entries.reduce((acc, e) => acc + (e.amount * e.rate), 0) / totalAmount).toFixed(6));
+    const totalAmount = entries.reduce((acc, e) => acc + (e.amount || 0), 0);
+    if (totalAmount === 0) {
+      // If no amounts entered, use the average of the rates as a fallback or the first entry's rate
+      const validRates = entries.filter(e => e.rate > 0);
+      if (validRates.length === 0) return 1;
+      return validRates[0].rate;
+    }
+    return parseFloat((entries.reduce((acc, e) => acc + ((e.amount || 0) * e.rate), 0) / totalAmount).toFixed(6));
   }, [entries]);
 
-  const updateEntry = (index: number, field: keyof ExchangeEntry, value: number) => setEntries(entries.map((e, i) => i === index ? { ...e, [field]: value } : e));
+  const updateEntry = (id: string, field: keyof ExchangeEntry, value: string | number) => {
+    setEntries(entries.map(e => e.id === id ? { ...e, [field]: value } : e));
+  };
+
+  const addEntry = () => {
+    setEntries([...entries, { 
+      id: Date.now().toString(), 
+      amount: 0, 
+      rate: weightedAverage,
+      date: new Date().toISOString().split('T')[0]
+    }]);
+  };
+
+  const deleteEntry = (id: string) => {
+    if (entries.length === 1) return;
+    setEntries(entries.filter(e => e.id !== id));
+  };
 
   return (
     <div className="space-y-6">
-      <select className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-black" value={selectedCurrency} onChange={e => { const cur = e.target.value as CurrencyCode; setSelectedCurrency(cur); setEntries([{ amount: 0, rate: currencies[cur] || 1 }]); }}>{Object.keys(currencies).filter(c => c !== 'CNY').map(c => <option key={c} value={c}>{c}</option>)}</select>
-      <div className="space-y-3 max-h-[40vh] overflow-y-auto">{entries.map((entry, index) => <div key={index} className="flex gap-2 items-end bg-white p-4 rounded-2xl border border-slate-100 shadow-sm"><div className="flex-1"><label className="text-[10px] font-black text-slate-400">金额</label><input type="number" className="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-black" value={entry.amount || ''} onChange={e => updateEntry(index, 'amount', parseFloat(e.target.value) || 0)} /></div><div className="flex-1"><label className="text-[10px] font-black text-slate-400">汇率</label><input type="number" className="w-full p-2.5 rounded-xl border border-slate-200 text-sm font-black" value={entry.rate || ''} onChange={e => updateEntry(index, 'rate', parseFloat(e.target.value) || 0)} /></div><button disabled={entries.length === 1} onClick={() => setEntries(entries.filter((_, i) => i !== index))} className="p-3 rounded-xl text-red-400"><Trash2 className="w-5 h-5" /></button></div>)}</div>
-      <button onClick={() => setEntries([...entries, { amount: 0, rate: weightedAverage }])} className="w-full py-3 border-2 border-dashed border-slate-200 rounded-2xl text-slate-400 text-xs font-black">+ 新增兑换</button>
-      <div className="p-5 bg-blue-600 rounded-2xl text-white shadow-xl flex justify-between items-center"><div className="min-w-0 pr-4"><div className="text-[10px] font-black opacity-75 uppercase">加权汇率</div><div className="text-xl font-black truncate">1 {selectedCurrency} = {weightedAverage} CNY</div></div><button onClick={() => onSave({ ...currencies, [selectedCurrency]: weightedAverage })} className="px-6 py-3 bg-white text-blue-600 rounded-xl font-black text-sm shadow-lg">保存</button></div>
+      <div className="relative">
+        <label className="text-[10px] font-black text-slate-400 uppercase mb-1.5 block tracking-widest">选择操作币种</label>
+        <select 
+          className="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 font-black text-sm appearance-none outline-none focus:ring-2 focus:ring-blue-500" 
+          value={selectedCurrency} 
+          onChange={e => setSelectedCurrency(e.target.value as CurrencyCode)}
+        >
+          {Object.keys(book.currencies).filter(c => c !== 'CNY').map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 bottom-3.5 pointer-events-none" />
+      </div>
+
+      <div className="space-y-4 max-h-[45vh] overflow-y-auto pr-1">
+        <div className="flex items-center justify-between px-1">
+          <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+            <HistoryIcon className="w-3 h-3" />
+            已保存的兑换记录
+          </h4>
+          <span className="text-[9px] text-slate-400 font-bold">共 {entries.length} 笔</span>
+        </div>
+        
+        {entries.map((entry, index) => (
+          <div key={entry.id} className="flex flex-col gap-2 bg-white p-4 rounded-2xl border border-slate-100 shadow-sm relative group hover:border-blue-200 transition-colors">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-[10px] font-black text-slate-300">#记录 {index + 1}</span>
+              <button 
+                disabled={entries.length === 1} 
+                onClick={() => deleteEntry(entry.id)} 
+                className="p-1.5 rounded-full text-slate-300 hover:text-red-500 hover:bg-red-50 disabled:opacity-30 transition-all"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+            
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">兑换金额 ({selectedCurrency})</label>
+                <input 
+                  type="number" 
+                  className="w-full p-2.5 rounded-xl border border-slate-100 bg-slate-50/50 text-sm font-black focus:bg-white focus:ring-2 focus:ring-blue-100 outline-none transition-all" 
+                  value={entry.amount || ''} 
+                  onChange={e => updateEntry(entry.id, 'amount', parseFloat(e.target.value) || 0)} 
+                  placeholder="0.00"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">实时汇率 (CNY)</label>
+                <input 
+                  type="number" 
+                  className="w-full p-2.5 rounded-xl border border-slate-100 bg-slate-50/50 text-sm font-black focus:bg-white focus:ring-2 focus:ring-blue-100 outline-none transition-all" 
+                  value={entry.rate || ''} 
+                  onChange={e => updateEntry(entry.id, 'rate', parseFloat(e.target.value) || 0)} 
+                  placeholder="0.0000"
+                />
+              </div>
+            </div>
+            <div className="mt-1">
+              <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">日期</label>
+              <input 
+                type="date" 
+                className="w-full p-2 rounded-xl border border-slate-100 bg-slate-50/50 text-[11px] font-bold focus:bg-white focus:ring-2 focus:ring-blue-100 outline-none transition-all" 
+                value={entry.date} 
+                onChange={e => updateEntry(entry.id, 'date', e.target.value)} 
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <button 
+        onClick={addEntry} 
+        className="w-full py-3 border-2 border-dashed border-slate-200 rounded-2xl text-slate-400 text-xs font-black flex items-center justify-center gap-2 hover:border-blue-300 hover:text-blue-500 hover:bg-blue-50/30 transition-all"
+      >
+        <Plus className="w-4 h-4" />
+        新增兑换记录
+      </button>
+
+      <div className="p-5 bg-gradient-to-br from-blue-600 to-indigo-700 rounded-3xl text-white shadow-xl">
+        <div className="flex justify-between items-start mb-4">
+          <div className="min-w-0 pr-4">
+            <div className="text-[10px] font-black opacity-75 uppercase tracking-widest mb-1">加权平均汇率</div>
+            <div className="text-2xl font-black truncate leading-none">
+              <span className="text-sm mr-1 opacity-70">1 {selectedCurrency} =</span>
+              {weightedAverage} 
+              <span className="text-xs ml-1 opacity-70">CNY</span>
+            </div>
+          </div>
+          <Calculator className="w-8 h-8 opacity-20" />
+        </div>
+        
+        <div className="text-[10px] opacity-60 italic mb-4 font-medium border-t border-white/10 pt-3">
+          * 系统将根据输入的每笔记录金额和汇率自动计算加权平均值，作为该币种的当前记账汇率。
+        </div>
+
+        <button 
+          onClick={() => onSave(selectedCurrency, entries, weightedAverage)} 
+          className="w-full py-4 bg-white text-blue-600 rounded-2xl font-black text-sm shadow-xl active:scale-95 transition-all hover:bg-slate-50"
+        >
+          保存并更新汇率
+        </button>
+      </div>
     </div>
   );
 }

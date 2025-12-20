@@ -14,8 +14,10 @@ export interface Currency {
 }
 
 export interface ExchangeEntry {
+  id: string;
   amount: number;
   rate: number;
+  date: string;
 }
 
 export interface Book {
@@ -25,7 +27,8 @@ export interface Book {
   duration: number;
   countries: string[];
   isArchived: boolean;
-  currencies: Record<string, number>; // Code -> Rate
+  currencies: Record<string, number>; // Code -> Current Average Rate
+  exchangeHistory?: Record<string, ExchangeEntry[]>; // Code -> Array of entries
   createdAt: number;
 }
 
