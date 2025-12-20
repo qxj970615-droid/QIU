@@ -293,13 +293,55 @@ export default function App() {
 
   const handleExport = () => {
     const data = { books, expenses, version: '1.0', exportAt: new Date().toISOString() };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `tripledger_backup_${new Date().toISOString().split('T')[0]}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const jsonStr = JSON.stringify(data, null, 2);
+    const fileName = `tripledger_backup_${new Date().toISOString().split('T')[0]}.json`;
+
+    // Detect HTML5+ (plus) environment for App native file operations
+    const plus = (window as any).plus;
+    if (plus) {
+      plus.nativeUI.showWaiting('正在准备备份数据...');
+      
+      // Request access to the public documents directory
+      plus.io.requestFileSystem(plus.io.PUBLIC_DOCUMENTS, (fs: any) => {
+        fs.root.getFile(fileName, { create: true }, (fileEntry: any) => {
+          fileEntry.createWriter((writer: any) => {
+            writer.onwrite = () => {
+              plus.nativeUI.closeWaiting();
+              // For Android, usually files go to the app's document folder or the root of internal storage
+              plus.nativeUI.alert(
+                `备份文件已导出成功！\n\n文件名: ${fileName}\n路径: ${fileEntry.fullPath}\n\n您可以使用文件管理器查找并迁移。`,
+                null, 
+                "导出成功", 
+                "确定"
+              );
+            };
+            writer.onerror = (e: any) => {
+              plus.nativeUI.closeWaiting();
+              plus.nativeUI.toast("导出失败: 无法写入文件内容");
+            };
+            writer.write(jsonStr);
+          }, (e: any) => {
+            plus.nativeUI.closeWaiting();
+            plus.nativeUI.toast("导出失败: 无法创建文件写入器");
+          });
+        }, (e: any) => {
+          plus.nativeUI.closeWaiting();
+          plus.nativeUI.toast("导出失败: 无法创建本地文件对象");
+        });
+      }, (e: any) => {
+        plus.nativeUI.closeWaiting();
+        plus.nativeUI.toast("导出失败: 无法访问本地文件系统");
+      });
+    } else {
+      // Standard Browser environment
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      link.click();
+      URL.revokeObjectURL(url);
+    }
   };
 
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -316,7 +358,13 @@ export default function App() {
             const firstActive = data.books.find((b: Book) => !b.isArchived);
             setActiveBookId(firstActive?.id || data.books[0]?.id || null);
             setLastNonArchivedId(firstActive?.id || null);
-            alert('导入成功！');
+            
+            const plus = (window as any).plus;
+            if (plus) {
+              plus.nativeUI.toast('导入成功！');
+            } else {
+              alert('导入成功！');
+            }
             setIsSettingsModalOpen(false);
           }
         } else { alert('数据格式不正确'); }
@@ -455,7 +503,7 @@ export default function App() {
         </div>
         
         <div className="p-4 bg-slate-50 border-t">
-          <p className="text-[10px] text-slate-400 text-center font-bold">TripLedger v1.9</p>
+          <p className="text-[10px] text-slate-400 text-center font-bold">TripLedger v2.0</p>
         </div>
       </aside>
 
