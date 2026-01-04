@@ -42,7 +42,9 @@ import {
   Trophy,
   Navigation,
   TrainFront,
-  PlusCircle
+  PlusCircle,
+  SortAsc,
+  SortDesc
 } from 'lucide-react';
 import { Book, Expense, CategoryType, CurrencyCode, PaymentMethod, ExchangeEntry, PackingTemplate, ChecklistItem, Flight, RaceInfo, Accommodation } from './types';
 import { CURRENCIES, CATEGORIES, COUNTRIES, DEFAULT_PACKING_TEMPLATES } from './constants';
@@ -438,6 +440,12 @@ export default function App() {
     });
   };
 
+  const addNewPackingTemplate = (tagName: string) => {
+    if (!packingTemplates.find(t => t.tagName === tagName)) {
+      setPackingTemplates([...packingTemplates, { tagName, items: [] }]);
+    }
+  };
+
   const renderBookItem = (book: Book) => {
     const status = getTripStatus(book);
     const isActive = activeBookId === book.id;
@@ -492,6 +500,13 @@ export default function App() {
         </div>
       </button>
     );
+  };
+
+  const toggleSort = (field: 'date' | 'amount') => {
+    setSortConfig(prev => ({
+      field,
+      order: prev.field === field ? (prev.order === 'asc' ? 'desc' : 'asc') : 'desc'
+    }));
   };
 
   return (
@@ -591,12 +606,22 @@ export default function App() {
             )}
 
             <div className="px-4 pb-12 flex-1">
-              <div className="flex items-center justify-between mb-3 px-1">
-                <h4 className="font-bold text-slate-700 text-sm">记录流水</h4>
-                <div className="flex items-center gap-1 bg-white border border-slate-200 px-3 py-1.5 rounded-full text-[10px] font-black text-slate-500 shadow-sm relative">
-                  <Filter className="w-3 h-3 text-slate-400" />
-                  <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value as any)} className="bg-transparent outline-none appearance-none pr-4">{['全部', ...Object.keys(CATEGORIES)].map(c => <option key={c} value={c}>{c}</option>)}</select>
-                  <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 pointer-events-none" />
+              <div className="flex flex-col gap-3 mb-4">
+                <div className="flex items-center justify-between px-1">
+                  <h4 className="font-bold text-slate-700 text-sm">记录流水</h4>
+                </div>
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 horizontal-scroll px-1">
+                  <button onClick={() => toggleSort('date')} className={`flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-[10px] font-black border transition-all ${sortConfig.field === 'date' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200'}`}>
+                    日期 {sortConfig.field === 'date' && (sortConfig.order === 'asc' ? <SortAsc className="w-3 h-3" /> : <SortDesc className="w-3 h-3" />)}
+                  </button>
+                  <button onClick={() => toggleSort('amount')} className={`flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-[10px] font-black border transition-all ${sortConfig.field === 'amount' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200'}`}>
+                    金额 {sortConfig.field === 'amount' && (sortConfig.order === 'asc' ? <SortAsc className="w-3 h-3" /> : <SortDesc className="w-3 h-3" />)}
+                  </button>
+                  <div className="flex-shrink-0 flex items-center gap-1 bg-white border border-slate-200 px-3 py-1.5 rounded-full text-[10px] font-black text-slate-500 shadow-sm relative min-w-[100px]">
+                    <Filter className="w-3 h-3 text-slate-400" />
+                    <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value as any)} className="bg-transparent outline-none appearance-none pr-4 w-full cursor-pointer">{['全部', ...Object.keys(CATEGORIES)].map(c => <option key={c} value={c}>{c}</option>)}</select>
+                    <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 pointer-events-none" />
+                  </div>
                 </div>
               </div>
               <div className="space-y-2">
@@ -625,7 +650,7 @@ export default function App() {
       {/* Modals */}
       <Modal isOpen={isBookModalOpen} onClose={() => setIsBookModalOpen(false)} title="创建新旅程"><BookForm templates={packingTemplates} onSubmit={handleCreateBook} /></Modal>
       <Modal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} title="设置"><SettingsModal activeBook={activeBook} onArchive={handleArchiveBook} onDelete={handleDeleteBook} onUpdate={handleUpdateBook} onExport={handleExport} onImportClick={() => fileInputRef.current?.click()} /></Modal>
-      <Modal isOpen={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} title="清单模板管理"><TemplateManager templates={packingTemplates} onUpdate={updatePackingTemplate} /></Modal>
+      <Modal isOpen={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} title="清单模板管理"><TemplateManager templates={packingTemplates} onUpdate={updatePackingTemplate} onAddNewTemplate={addNewPackingTemplate} /></Modal>
       <Modal isOpen={isExpenseModalOpen} onClose={() => setIsExpenseModalOpen(false)} title={editingExpense ? "修改记录" : "记录支出"}>{activeBook && <ExpenseForm initialValues={editingExpense || undefined} activeBook={activeBook} onSubmit={handleSaveExpense} />}</Modal>
       <Modal isOpen={isExchangeModalOpen} onClose={() => setIsExchangeModalOpen(false)} title="汇率管理">{activeBook && <ExchangeForm book={activeBook} onSave={handleUpdateRates} />}</Modal>
       <Modal isOpen={isDetailModalOpen} onClose={() => setIsDetailModalOpen(false)} title="流水详情">{selectedExpenseForDetail && <ExpenseDetail expense={selectedExpenseForDetail} onEdit={() => { setEditingExpense(selectedExpenseForDetail); setIsDetailModalOpen(false); setIsExpenseModalOpen(true); }} onDelete={() => confirm('删除？') && handleDeleteExpense(selectedExpenseForDetail.id)} isArchived={isViewingArchived} />}</Modal>
@@ -845,10 +870,10 @@ function HotelForm({ onSubmit }: { onSubmit: (h: Accommodation) => void }) {
 function DashboardCard({ book, status, totalCny, isArchived }: { book: Book, status: any, totalCny: number, isArchived: boolean }) {
   return (
     <div className="px-4 py-3">
-      <div className={`px-5 py-5 rounded-3xl shadow-xl transition-all flex flex-col gap-4 relative overflow-hidden ${
-        isArchived ? 'bg-gradient-to-br from-slate-700 to-indigo-900' :
-        status?.type === 'UPCOMING' ? 'bg-gradient-to-br from-amber-400 to-orange-500 shadow-amber-200' :
-        'bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-200'
+      <div className={`px-5 py-5 rounded-3xl border border-white/10 transition-all flex flex-col gap-4 relative overflow-hidden ${
+        isArchived ? 'bg-gradient-to-br from-slate-700 to-indigo-900 shadow-lg' :
+        status?.type === 'UPCOMING' ? 'bg-gradient-to-br from-amber-400 to-orange-500 shadow-lg' :
+        'bg-gradient-to-br from-blue-500 to-indigo-600 shadow-lg'
       } text-white`}>
         <div className="flex justify-between items-start z-10">
           <div className="flex flex-col">
@@ -858,7 +883,7 @@ function DashboardCard({ book, status, totalCny, isArchived }: { book: Book, sta
           {status && !isArchived && (
             <div className="bg-white/20 backdrop-blur-md px-4 py-2 rounded-2xl flex flex-col items-center min-w-[80px]">
               <div className="text-[10px] font-black opacity-70 uppercase mb-0.5 tracking-tighter">{status.type === 'UPCOMING' ? '倒计时' : '进行中'}</div>
-              <div className="text-xl font-black">{status.type === 'UPCOMING' ? `${status.value}d` : `Day ${status.value}`}</div>
+              <div className="text-xl font-black">{status.type === 'UPCOMING' ? `${status.value}天` : `Day ${status.value}`}</div>
             </div>
           )}
         </div>
@@ -879,7 +904,6 @@ function DashboardCard({ book, status, totalCny, isArchived }: { book: Book, sta
   );
 }
 
-// Fix: Add optional key property to props type to satisfy React's requirements when used in map()
 function ExpenseItem({ expense, isDomestic, onClick }: { expense: Expense, isDomestic: boolean, onClick: () => void, key?: any }) {
   return (
     <div onClick={onClick} className="bg-white rounded-2xl p-4 flex items-center justify-between shadow-sm border border-slate-100 active:scale-[0.98] transition-all cursor-pointer">
@@ -888,6 +912,7 @@ function ExpenseItem({ expense, isDomestic, onClick }: { expense: Expense, isDom
         <div className="flex-1 min-w-0">
           <div className="font-bold text-slate-800 text-sm truncate">{expense.category}{expense.subCategory ? `-${expense.subCategory}` : ''}</div>
           <div className="text-[10px] text-slate-400 font-bold">{expense.date.split('-').slice(1).join('/')} · {expense.paymentMethod}</div>
+          {expense.remark && <div className="text-[10px] text-slate-400 italic truncate mt-0.5">"{expense.remark}"</div>}
         </div>
       </div>
       <div className="text-right flex-shrink-0 ml-3">
@@ -943,19 +968,55 @@ function ChecklistAdder({ onAdd }: { onAdd: (text: string) => void }) {
   );
 }
 
-function TemplateManager({ templates, onUpdate }: { templates: PackingTemplate[], onUpdate: (tagName: string, items: string[]) => void }) {
+function TemplateManager({ templates, onUpdate, onAddNewTemplate }: { templates: PackingTemplate[], onUpdate: (tagName: string, items: string[]) => void, onAddNewTemplate: (tagName: string) => void }) {
   const [activeTag, setActiveTag] = useState(templates[0]?.tagName || '');
   const currentTemplate = templates.find(t => t.tagName === activeTag);
   const [itemInput, setItemInput] = useState('');
+  const [newTagInput, setNewTagInput] = useState('');
+  const [isAddingTag, setIsAddingTag] = useState(false);
+
   const handleAddItem = () => { if (itemInput.trim() && currentTemplate) { onUpdate(activeTag, [...currentTemplate.items, itemInput.trim()]); setItemInput(''); } };
   const removeItem = (itemText: string) => { if (currentTemplate) onUpdate(activeTag, currentTemplate.items.filter(i => i !== itemText)); };
+  
+  const handleCreateNewTag = () => {
+    if (newTagInput.trim()) {
+      onAddNewTemplate(newTagInput.trim());
+      setActiveTag(newTagInput.trim());
+      setNewTagInput('');
+      setIsAddingTag(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex gap-2 overflow-x-auto pb-2 horizontal-scroll">
-        {templates.map(t => (<button key={t.tagName} onClick={() => setActiveTag(t.tagName)} className={`px-4 py-2 rounded-xl font-black text-xs transition-all flex-shrink-0 ${activeTag === t.tagName ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>{t.tagName}</button>))}
-      </div>
       <div className="space-y-3">
-        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">清单模板内容</label>
+        <div className="flex items-center justify-between px-1">
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">选择/管理模板</label>
+          <button onClick={() => setIsAddingTag(!isAddingTag)} className="text-[10px] font-black text-blue-600 flex items-center gap-1">
+            {isAddingTag ? '取消' : <><Plus className="w-3 h-3" /> 新增模板</>}
+          </button>
+        </div>
+        
+        {isAddingTag && (
+          <div className="flex gap-2 p-3 bg-blue-50 rounded-xl animate-in slide-in-from-top-2">
+            <input 
+              className="flex-1 px-3 py-2 rounded-lg border border-blue-100 font-bold text-xs outline-none" 
+              placeholder="模板名称 (如: 滑雪, 摄影...)" 
+              value={newTagInput} 
+              onChange={e => setNewTagInput(e.target.value)}
+              onKeyPress={e => e.key === 'Enter' && handleCreateNewTag()}
+            />
+            <button onClick={handleCreateNewTag} className="px-4 bg-blue-600 text-white rounded-lg font-black text-xs">创建</button>
+          </div>
+        )}
+
+        <div className="flex gap-2 overflow-x-auto pb-2 horizontal-scroll">
+          {templates.map(t => (<button key={t.tagName} onClick={() => setActiveTag(t.tagName)} className={`px-4 py-2 rounded-xl font-black text-xs transition-all flex-shrink-0 ${activeTag === t.tagName ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>{t.tagName}</button>))}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">清单内容</label>
         <div className="flex flex-wrap gap-2 min-h-[100px] p-4 bg-slate-50 rounded-2xl border border-slate-100">
           {currentTemplate?.items.map(item => (<div key={item} className="flex items-center gap-1.5 px-3 py-1.5 bg-white rounded-lg border border-slate-200 shadow-sm animate-in zoom-in-95"><span className="text-xs font-bold text-slate-600">{item}</span><button onClick={() => removeItem(item)} className="p-0.5 text-slate-300 hover:text-red-500"><X className="w-3 h-3" /></button></div>))}
           {(!currentTemplate || currentTemplate.items.length === 0) && <p className="text-slate-300 text-xs italic">此模板暂无物品</p>}
