@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Settings, 
@@ -32,10 +31,42 @@ import {
   Clock,
   MapPin,
   Map,
-  Compass
+  Compass,
+  Clock3,
+  Zap,
+  Edit2,
+  ListChecks,
+  Tag as TagIcon,
+  Plane,
+  Home,
+  Trophy,
+  Navigation,
+  TrainFront,
+  PlusCircle
 } from 'lucide-react';
-import { Book, Expense, CategoryType, CurrencyCode, PaymentMethod, ExchangeEntry } from './types';
-import { CURRENCIES, CATEGORIES, COUNTRIES } from './constants';
+import { Book, Expense, CategoryType, CurrencyCode, PaymentMethod, ExchangeEntry, PackingTemplate, ChecklistItem, Flight, RaceInfo, Accommodation } from './types';
+import { CURRENCIES, CATEGORIES, COUNTRIES, DEFAULT_PACKING_TEMPLATES } from './constants';
+
+// --- Helpers ---
+
+const getDaysDiff = (dateStr: string) => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(dateStr);
+  target.setHours(0, 0, 0, 0);
+  const diffTime = target.getTime() - today.getTime();
+  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+};
+
+const getTripStatus = (book: Book) => {
+  const daysUntilStart = getDaysDiff(book.startDate);
+  if (daysUntilStart > 0) return { type: 'UPCOMING', value: daysUntilStart };
+  
+  const currentDay = Math.abs(daysUntilStart) + 1;
+  if (currentDay <= book.duration) return { type: 'ONGOING', value: currentDay };
+  
+  return { type: 'PAST', value: 0 };
+};
 
 // --- Components ---
 
@@ -64,11 +95,15 @@ export default function App() {
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
   const [isExchangeModalOpen, setIsExchangeModalOpen] = useState<boolean>(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
+  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<'ledger' | 'itinerary'>('ledger');
   
   const [books, setBooks] = useState<Book[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [lastNonArchivedId, setLastNonArchivedId] = useState<string | null>(null);
+  
+  const [packingTemplates, setPackingTemplates] = useState<PackingTemplate[]>([]);
   
   const [isStatsExpanded, setIsStatsExpanded] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState<CategoryType | '全部'>('全部');
@@ -83,6 +118,8 @@ export default function App() {
   useEffect(() => {
     const savedBooks = localStorage.getItem('tripledger_books');
     const savedExpenses = localStorage.getItem('tripledger_expenses');
+    const savedTemplates = localStorage.getItem('tripledger_templates');
+
     if (savedBooks) {
       const parsedBooks = JSON.parse(savedBooks);
       setBooks(parsedBooks);
@@ -95,17 +132,23 @@ export default function App() {
       }
     }
     if (savedExpenses) setExpenses(JSON.parse(savedExpenses));
+    
+    if (savedTemplates) {
+      setPackingTemplates(JSON.parse(savedTemplates));
+    } else {
+      setPackingTemplates(DEFAULT_PACKING_TEMPLATES);
+    }
   }, []);
 
   // Save Data
   useEffect(() => {
     localStorage.setItem('tripledger_books', JSON.stringify(books));
     localStorage.setItem('tripledger_expenses', JSON.stringify(expenses));
-  }, [books, expenses]);
+    localStorage.setItem('tripledger_templates', JSON.stringify(packingTemplates));
+  }, [books, expenses, packingTemplates]);
 
   // Computed
   const activeBook = useMemo(() => books.find(b => b.id === activeBookId), [books, activeBookId]);
-  
   const isViewingArchived = activeBook?.isArchived || false;
 
   const bookTotals = useMemo(() => {
@@ -163,8 +206,30 @@ export default function App() {
     return Object.entries(stats).sort((a, b) => b[1] - a[1]);
   }, [expenses, activeBookId]);
 
+  const currentTripStatus = useMemo(() => activeBook ? getTripStatus(activeBook) : null, [activeBook]);
+
+  // Sidebar Grouping
+  const sidebarGroups = useMemo(() => {
+    const groups = {
+      ongoing: [] as Book[],
+      upcoming: [] as Book[],
+      past: [] as Book[],
+      archived: [] as Book[]
+    };
+    books.forEach(b => {
+      if (b.isArchived) groups.archived.push(b);
+      else {
+        const status = getTripStatus(b);
+        if (status.type === 'ONGOING') groups.ongoing.push(b);
+        else if (status.type === 'UPCOMING') groups.upcoming.push(b);
+        else groups.past.push(b);
+      }
+    });
+    return groups;
+  }, [books]);
+
   // Actions
-  const handleCreateBook = (name: string, countries: string[], year: string, duration: number) => {
+  const handleCreateBook = (name: string, countries: string[], startDate: string, duration: number, selectedTags: string[]) => {
     const newCurrencies: Record<string, number> = {};
     const exchangeHistory: Record<string, ExchangeEntry[]> = {};
 
@@ -184,10 +249,7 @@ export default function App() {
       }
     });
 
-    if (countries.includes('中国')) {
-      newCurrencies['CNY'] = 1;
-    }
-    
+    if (countries.includes('中国')) newCurrencies['CNY'] = 1;
     if (!(countries.length === 1 && countries[0] === '中国')) {
       if (!newCurrencies['USD']) {
         newCurrencies['USD'] = 7.24;
@@ -200,22 +262,41 @@ export default function App() {
       }
     }
 
+    const initialChecklist: ChecklistItem[] = [];
+    selectedTags.forEach(tag => {
+      const template = packingTemplates.find(t => t.tagName === tag);
+      if (template) {
+        template.items.forEach(item => {
+          initialChecklist.push({ id: Math.random().toString(36).substr(2, 9), text: item, checked: false });
+        });
+      }
+    });
+
     const newBook: Book = {
       id: Date.now().toString(),
       name,
-      year,
+      startDate,
       duration,
       countries,
+      tags: selectedTags,
+      checklist: initialChecklist,
       isArchived: false,
       currencies: newCurrencies,
       exchangeHistory,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      flights: [],
+      accommodations: []
     };
     setBooks([...books, newBook]);
     setActiveBookId(newBook.id);
     setLastNonArchivedId(newBook.id);
     setIsBookModalOpen(false);
     setIsSidebarOpen(false);
+    setActiveTab('ledger');
+  };
+
+  const handleUpdateBook = (id: string, updates: Partial<Book>) => {
+    setBooks(books.map(b => b.id === id ? { ...b, ...updates } : b));
   };
 
   const handleDeleteBook = (id: string) => {
@@ -226,6 +307,18 @@ export default function App() {
     const nextBook = newBooks.find(b => !b.isArchived) || newBooks[0];
     setActiveBookId(nextBook?.id || null);
     if (nextBook && !nextBook.isArchived) setLastNonArchivedId(nextBook.id);
+  };
+
+  const returnToActive = () => {
+    if (lastNonArchivedId) {
+      setActiveBookId(lastNonArchivedId);
+    } else {
+      const firstActive = books.find(b => !b.isArchived);
+      if (firstActive) {
+        setActiveBookId(firstActive.id);
+        setLastNonArchivedId(firstActive.id);
+      }
+    }
   };
 
   const handleArchiveBook = (id: string) => {
@@ -283,65 +376,17 @@ export default function App() {
     setIsExchangeModalOpen(false);
   };
 
-  const toggleSort = (field: 'date' | 'amount') => {
-    if (sortConfig.field === field) {
-      setSortConfig({ field, order: sortConfig.order === 'asc' ? 'desc' : 'asc' });
-    } else {
-      setSortConfig({ field, order: 'asc' });
-    }
-  };
-
   const handleExport = () => {
-    const data = { books, expenses, version: '1.0', exportAt: new Date().toISOString() };
+    const data = { books, expenses, templates: packingTemplates, version: '2.9', exportAt: new Date().toISOString() };
     const jsonStr = JSON.stringify(data, null, 2);
     const fileName = `tripledger_backup_${new Date().toISOString().split('T')[0]}.json`;
-
-    // Detect HTML5+ (plus) environment for App native file operations
-    const plus = (window as any).plus;
-    if (plus) {
-      plus.nativeUI.showWaiting('正在准备备份数据...');
-      
-      // Request access to the public documents directory
-      plus.io.requestFileSystem(plus.io.PUBLIC_DOCUMENTS, (fs: any) => {
-        fs.root.getFile(fileName, { create: true }, (fileEntry: any) => {
-          fileEntry.createWriter((writer: any) => {
-            writer.onwrite = () => {
-              plus.nativeUI.closeWaiting();
-              // For Android, usually files go to the app's document folder or the root of internal storage
-              plus.nativeUI.alert(
-                `备份文件已导出成功！\n\n文件名: ${fileName}\n路径: ${fileEntry.fullPath}\n\n您可以使用文件管理器查找并迁移。`,
-                null, 
-                "导出成功", 
-                "确定"
-              );
-            };
-            writer.onerror = (e: any) => {
-              plus.nativeUI.closeWaiting();
-              plus.nativeUI.toast("导出失败: 无法写入文件内容");
-            };
-            writer.write(jsonStr);
-          }, (e: any) => {
-            plus.nativeUI.closeWaiting();
-            plus.nativeUI.toast("导出失败: 无法创建文件写入器");
-          });
-        }, (e: any) => {
-          plus.nativeUI.closeWaiting();
-          plus.nativeUI.toast("导出失败: 无法创建本地文件对象");
-        });
-      }, (e: any) => {
-        plus.nativeUI.closeWaiting();
-        plus.nativeUI.toast("导出失败: 无法访问本地文件系统");
-      });
-    } else {
-      // Standard Browser environment
-      const blob = new Blob([jsonStr], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      link.click();
-      URL.revokeObjectURL(url);
-    }
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -352,945 +397,703 @@ export default function App() {
       try {
         const data = JSON.parse(event.target?.result as string);
         if (data.books && data.expenses) {
-          if (confirm('导入数据将覆盖当前所有账本和支出，确定要继续吗？')) {
+          if (confirm('导入数据将覆盖当前所有账本，确定要继续吗？')) {
             setBooks(data.books);
             setExpenses(data.expenses);
+            if (data.templates) setPackingTemplates(data.templates);
             const firstActive = data.books.find((b: Book) => !b.isArchived);
             setActiveBookId(firstActive?.id || data.books[0]?.id || null);
             setLastNonArchivedId(firstActive?.id || null);
-            
-            const plus = (window as any).plus;
-            if (plus) {
-              plus.nativeUI.toast('导入成功！');
-            } else {
-              alert('导入成功！');
-            }
             setIsSettingsModalOpen(false);
           }
-        } else { alert('数据格式不正确'); }
+        }
       } catch (err) { alert('文件读取失败'); }
     };
     reader.readAsText(file);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const selectBook = (book: Book) => {
-    setActiveBookId(book.id);
-    if (!book.isArchived) setLastNonArchivedId(book.id);
-    setIsSidebarOpen(false);
+  const toggleChecklistItem = (itemId: string) => {
+    if (!activeBook) return;
+    const newChecklist = activeBook.checklist.map(item => 
+      item.id === itemId ? { ...item, checked: !item.checked } : item
+    );
+    handleUpdateBook(activeBook.id, { checklist: newChecklist });
   };
 
-  const returnToActive = () => {
-    if (lastNonArchivedId) {
-      setActiveBookId(lastNonArchivedId);
+  const addChecklistItem = (text: string) => {
+    if (!activeBook || !text) return;
+    const newItem: ChecklistItem = { id: Math.random().toString(36).substr(2, 9), text, checked: false };
+    handleUpdateBook(activeBook.id, { checklist: [...activeBook.checklist, newItem] });
+  };
+
+  const updatePackingTemplate = (tagName: string, items: string[]) => {
+    setPackingTemplates(prev => {
+        const existing = prev.find(t => t.tagName === tagName);
+        if (existing) {
+            return prev.map(t => t.tagName === tagName ? { ...t, items } : t);
+        } else {
+            return [...prev, { tagName, items }];
+        }
+    });
+  };
+
+  const renderBookItem = (book: Book) => {
+    const status = getTripStatus(book);
+    const isActive = activeBookId === book.id;
+    let badgeText = '';
+    let badgeColor = '';
+
+    if (book.isArchived) {
+      badgeText = '已存档';
+      badgeColor = isActive ? 'bg-indigo-700' : 'bg-slate-200 text-slate-500';
+    } else if (status.type === 'UPCOMING') {
+      badgeText = `倒计时 ${status.value}天`;
+      badgeColor = isActive ? 'bg-amber-400' : 'bg-amber-100 text-amber-700';
+    } else if (status.type === 'ONGOING') {
+      badgeText = `Day ${status.value}`;
+      badgeColor = isActive ? 'bg-emerald-400' : 'bg-emerald-100 text-emerald-700';
     } else {
-      const firstActive = books.find(b => !b.isArchived);
-      if (firstActive) {
-        setActiveBookId(firstActive.id);
-        setLastNonArchivedId(firstActive.id);
-      }
+      badgeText = '已结束';
+      badgeColor = isActive ? 'bg-slate-500' : 'bg-slate-200 text-slate-500';
     }
+
+    return (
+      <button
+        key={book.id}
+        onClick={() => { 
+          setActiveBookId(book.id); 
+          if (!book.isArchived) setLastNonArchivedId(book.id);
+          setIsSidebarOpen(false); 
+        }}
+        className={`w-full flex items-center justify-between p-4 rounded-2xl transition-all group ${
+          isActive
+            ? (book.isArchived ? 'bg-indigo-900 text-white shadow-lg' : status.type === 'UPCOMING' ? 'bg-amber-500 text-white shadow-lg' : 'bg-blue-600 text-white shadow-lg')
+            : 'hover:bg-slate-50 text-slate-700 shadow-sm border border-slate-100'
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0 text-left">
+          <div className={`w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center shadow-inner border ${isActive ? 'bg-white/20 border-white/20' : 'bg-white border-slate-100'}`}>
+            {book.isArchived ? <Archive className="w-5 h-5" /> : status.type === 'UPCOMING' ? <Clock3 className="w-5 h-5" /> : <Compass className="w-5 h-5" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="font-bold truncate text-sm flex flex-col">
+              {book.name}
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-tighter ${badgeColor}`}>
+                  {badgeText}
+                </span>
+                <span className={`text-[9px] font-bold opacity-60 truncate ${isActive ? 'text-white' : 'text-slate-400'}`}>
+                   {book.countries.join(', ')}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </button>
+    );
   };
 
   return (
     <div className="max-w-md mx-auto min-h-screen bg-slate-50 flex flex-col relative pb-20 overflow-x-hidden">
       {/* Sidebar Overlay */}
-      {isSidebarOpen && (
-        <div 
-          className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in"
-          onClick={() => setIsSidebarOpen(false)}
-        />
-      )}
+      {isSidebarOpen && <div className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in" onClick={() => setIsSidebarOpen(false)} />}
       
       {/* Sidebar Content */}
       <aside className={`fixed inset-y-0 left-0 z-[70] w-72 bg-white shadow-2xl transition-transform duration-300 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} flex flex-col`}>
         <div className="p-6 border-b bg-slate-50/50 flex justify-between items-center">
-          <h2 className="text-xl font-black text-slate-800">我的旅程</h2>
-          <button onClick={() => setIsSidebarOpen(false)} className="p-2 hover:bg-slate-200 rounded-full transition-colors text-slate-400">
-            <X className="w-5 h-5" />
-          </button>
+          <h2 className="text-xl font-black text-slate-800">TripLedger</h2>
+          <button onClick={() => setIsSidebarOpen(false)} className="p-2 hover:bg-slate-200 rounded-full transition-colors text-slate-400"><X className="w-5 h-5" /></button>
         </div>
         
         <div className="flex-1 overflow-y-auto py-4 px-3 space-y-6">
-          {/* Active Books */}
           <section>
             <div className="flex items-center justify-between mb-2 px-3">
-              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">正在进行的旅行</h4>
-              <button 
-                onClick={() => { setIsBookModalOpen(true); setIsSidebarOpen(false); }}
-                className="text-blue-600 p-1 hover:bg-blue-50 rounded-full transition-colors"
-                title="新建账本"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
+              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5"><Zap className="w-3 h-3 text-emerald-500 fill-emerald-500" /> 进行中</h4>
+              <button onClick={() => { setIsBookModalOpen(true); setIsSidebarOpen(false); }} className="text-blue-600 p-1 hover:bg-blue-50 rounded-full"><Plus className="w-4 h-4" /></button>
             </div>
             <div className="space-y-1">
-              {books.filter(b => !b.isArchived).length > 0 ? (
-                books.filter(b => !b.isArchived).map(book => (
-                  <button
-                    key={book.id}
-                    onClick={() => selectBook(book)}
-                    className={`w-full flex items-center justify-between p-4 rounded-2xl transition-all group ${
-                      activeBookId === book.id && !isViewingArchived
-                        ? 'bg-blue-600 text-white shadow-lg' 
-                        : 'hover:bg-slate-50 text-slate-700 shadow-sm'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0 text-left">
-                      <div className={`w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center shadow-inner border ${activeBookId === book.id && !isViewingArchived ? 'bg-white/20 border-white/20' : 'bg-white border-slate-100'}`}>
-                        <Compass className={`w-5 h-5 ${activeBookId === book.id && !isViewingArchived ? 'text-white' : 'text-blue-500'}`} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-bold truncate text-sm flex items-center gap-1.5">
-                          {book.name}
-                          {book.year && <span className={`text-[9px] font-black px-1 rounded ${activeBookId === book.id && !isViewingArchived ? 'bg-blue-400 text-white' : 'bg-slate-200 text-slate-500'}`}>{book.year}</span>}
-                        </div>
-                        <div className={`text-[10px] font-black opacity-70 ${activeBookId === book.id && !isViewingArchived ? 'text-white' : 'text-slate-400'}`}>
-                          折算: ¥{bookTotals[book.id]?.toLocaleString()}
-                        </div>
-                      </div>
-                    </div>
-                    <div className={`text-[9px] font-black uppercase opacity-60 ml-2 whitespace-normal text-right max-w-[70px] leading-tight ${activeBookId === book.id && !isViewingArchived ? 'text-white' : 'text-slate-500'}`}>
-                      {book.countries.join(' · ')}
-                    </div>
-                  </button>
-                ))
-              ) : (
-                <div className="text-slate-300 text-[10px] italic px-4 py-2">暂无进行中的旅行</div>
-              )}
+              {sidebarGroups.ongoing.length > 0 ? sidebarGroups.ongoing.map(renderBookItem) : <div className="text-slate-300 text-[10px] italic px-4 py-2">暂无进行中的旅行</div>}
             </div>
           </section>
 
-          {/* Archived Books */}
           <section>
-            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 px-3">历史足迹</h4>
+            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 px-3 flex items-center gap-1.5"><Clock3 className="w-3 h-3 text-amber-500" /> 即将开始</h4>
             <div className="space-y-1">
-              {books.filter(b => b.isArchived).length > 0 ? (
-                books.filter(b => b.isArchived).map(book => (
-                  <button
-                    key={book.id}
-                    onClick={() => selectBook(book)}
-                    className={`w-full flex items-center justify-between p-4 rounded-2xl transition-all group ${
-                      activeBookId === book.id && isViewingArchived
-                        ? 'bg-indigo-900 text-white shadow-lg' 
-                        : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0 text-left">
-                      <div className={`w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center shadow-inner border ${activeBookId === book.id && isViewingArchived ? 'bg-white/10 border-white/10' : 'bg-slate-50 border-slate-200'}`}>
-                        <Map className={`w-5 h-5 ${activeBookId === book.id && isViewingArchived ? 'text-white' : 'text-slate-400'}`} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-bold truncate text-sm flex items-center gap-1.5">
-                          {book.name}
-                          {book.year && <span className={`text-[9px] font-black px-1 rounded ${activeBookId === book.id && isViewingArchived ? 'bg-indigo-800 text-white' : 'bg-slate-300 text-slate-600'}`}>{book.year}</span>}
-                        </div>
-                        <div className={`text-[10px] font-black opacity-70 ${activeBookId === book.id && isViewingArchived ? 'text-indigo-100' : 'text-slate-400'}`}>
-                          总支: ¥{bookTotals[book.id]?.toLocaleString()}
-                        </div>
-                      </div>
-                    </div>
-                    <div className={`text-[9px] font-black uppercase opacity-40 ml-2 whitespace-normal text-right max-w-[70px] leading-tight ${activeBookId === book.id && isViewingArchived ? 'text-white' : 'text-slate-600'}`}>
-                      {book.countries.join(' · ')}
-                    </div>
-                  </button>
-                ))
-              ) : (
-                <div className="text-slate-300 text-[10px] italic px-4 py-2">暂无历史记录</div>
-              )}
+              {sidebarGroups.upcoming.length > 0 ? sidebarGroups.upcoming.map(renderBookItem) : <div className="text-slate-300 text-[10px] italic px-4 py-2">暂无计划中的旅行</div>}
             </div>
           </section>
-        </div>
-        
-        <div className="p-4 bg-slate-50 border-t">
-          <p className="text-[10px] text-slate-400 text-center font-bold">TripLedger v2.0</p>
+
+          <section>
+            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 px-3">历史存档</h4>
+            <div className="space-y-1">
+              {sidebarGroups.archived.length > 0 ? sidebarGroups.archived.map(renderBookItem) : <div className="text-slate-300 text-[10px] italic px-4 py-2">暂无存档记录</div>}
+            </div>
+          </section>
+
+          <div className="px-3 pt-4 border-t">
+            <button onClick={() => { setIsTemplateModalOpen(true); setIsSidebarOpen(false); }} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-100 text-slate-600 font-bold text-sm hover:bg-slate-200 transition-colors">
+              <ListChecks className="w-5 h-5" /> 装备清单模板管理
+            </button>
+          </div>
         </div>
       </aside>
 
       {/* Main Header */}
       <header className="bg-white px-4 pt-4 pb-3 sticky top-0 z-30 shadow-sm border-b border-slate-100 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          {isViewingArchived ? (
-            <button 
-              onClick={returnToActive}
-              className="p-2 rounded-full hover:bg-slate-100 text-slate-600 transition-colors flex items-center gap-1.5"
-              title="返回当前账本"
-            >
-              <ChevronLeft className="w-6 h-6" />
-              <span className="text-xs font-black hidden sm:inline">退出详情</span>
-            </button>
-          ) : (
-            <button 
-              onClick={() => setIsSidebarOpen(true)}
-              className="p-2 rounded-full hover:bg-slate-100 text-slate-600 transition-colors"
-              title="菜单"
-            >
-              <Menu className="w-6 h-6" />
-            </button>
-          )}
-        </div>
-
+        <button onClick={() => isViewingArchived ? returnToActive() : setIsSidebarOpen(true)} className="p-2 rounded-full hover:bg-slate-100 text-slate-600">
+          {isViewingArchived ? <ChevronLeft className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+        </button>
         <div className="flex-1 text-center min-w-0">
           <h1 className={`text-sm font-black truncate px-2 ${isViewingArchived ? 'text-indigo-900' : 'text-slate-800'}`}>
             {activeBook ? activeBook.name : '旅行记账'}
-            {isViewingArchived && <span className="ml-1 text-[10px] bg-indigo-100 text-indigo-700 px-1 rounded uppercase tracking-tighter">存档</span>}
           </h1>
         </div>
-
-        <div className="flex items-center gap-1 flex-shrink-0">
-          {activeBook && !isDomesticMode && !isViewingArchived && (
-            <button 
-              onClick={() => setIsExchangeModalOpen(true)} 
-              className="p-2 rounded-full hover:bg-slate-100 text-blue-600 transition-colors"
-              title="汇率管理"
-            >
-              <Calculator className="w-5 h-5" />
-            </button>
-          )}
-          <button 
-            onClick={() => setIsSettingsModalOpen(true)} 
-            className={`p-2 rounded-full hover:bg-slate-100 text-slate-600 transition-colors ${activeBook ? '' : 'opacity-50'}`}
-            title="设置与管理"
-          >
-            <Settings className="w-5 h-5" />
-          </button>
+        <div className="flex items-center gap-1">
+           {!isDomesticMode && activeBook && (
+             <button onClick={() => setIsExchangeModalOpen(true)} className="p-2 rounded-full hover:bg-slate-100 text-blue-600"><Calculator className="w-5 h-5" /></button>
+           )}
+           <button onClick={() => setIsSettingsModalOpen(true)} className="p-2 rounded-full hover:bg-slate-100 text-slate-600"><Settings className="w-5 h-5" /></button>
         </div>
       </header>
 
+      {/* Main Content Area */}
       {activeBook ? (
-        <div className="flex-1 flex flex-col">
-          {/* Dashboard Card */}
-          <div className="px-4 py-3">
-            <div className={`px-5 py-3 rounded-2xl shadow-md transition-all flex justify-between items-center ${
-              isViewingArchived
-                ? 'bg-gradient-to-r from-slate-700 to-indigo-900 shadow-indigo-100'
-                : isDomesticMode 
-                  ? 'bg-gradient-to-r from-orange-400 to-rose-500 shadow-orange-100' 
-                  : 'bg-gradient-to-r from-blue-500 to-indigo-600 shadow-blue-100'
-            } text-white`}>
-              <div className="flex flex-col min-w-0 pr-4">
-                <div className="text-base font-black opacity-90 uppercase tracking-tight truncate leading-tight">
-                  {isViewingArchived ? '已存档账本总额' : isDomesticMode ? '国内游总支出' : '境外游折算总额'}
-                </div>
-                <div className="flex items-center gap-2 mt-1">
-                  <span className="text-[10px] font-black bg-black/20 rounded px-1.5 py-0.5 whitespace-nowrap">
-                    {activeBook.year}年 · {activeBook.duration}天
-                  </span>
-                  {Object.keys(totals.skipStats).length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {Object.entries(totals.skipStats).map(([cur, amt]) => (
-                        <span key={cur} className="text-[9px] font-bold bg-white/25 rounded px-1.5 py-0.5 whitespace-nowrap">
-                          ⚠️ {cur} {amt.toLocaleString()}
-                        </span>
+        activeTab === 'ledger' ? (
+          <div className="flex-1 flex flex-col animate-in fade-in slide-in-from-right-4 duration-300">
+            {/* Ledger View Components */}
+            <DashboardCard book={activeBook} status={currentTripStatus} totalCny={totals.totalCny} isArchived={isViewingArchived} />
+            
+            {categoryStats.length > 0 && (
+              <div className="px-4 mb-4">
+                <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+                  <button onClick={() => setIsStatsExpanded(!isStatsExpanded)} className="w-full flex items-center justify-between p-4 hover:bg-slate-50">
+                    <div className="flex items-center gap-2"><h4 className="font-bold text-slate-700 text-sm">消费分析</h4></div>
+                    {isStatsExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                  </button>
+                  {isStatsExpanded && (
+                    <div className="px-4 pb-4 space-y-3">
+                      {categoryStats.map(([cat, amount]) => (
+                        <div key={cat} className="space-y-1">
+                          <div className="flex justify-between text-[11px] font-bold text-slate-600">
+                            <div className="flex items-center gap-1"><span>{CATEGORIES[cat as CategoryType]?.icon}</span><span>{cat}</span></div>
+                            <span>¥ {amount.toLocaleString()}</span>
+                          </div>
+                          <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                            <div className={`h-full rounded-full transition-all duration-700 ${isViewingArchived ? 'bg-indigo-400' : 'bg-blue-400'}`} style={{ width: `${(amount / totals.totalCny) * 100}%` }} />
+                          </div>
+                        </div>
                       ))}
                     </div>
                   )}
                 </div>
               </div>
-              <div className="text-2xl font-black text-right flex-shrink-0">
-                <span className="text-sm mr-0.5 opacity-80 font-bold">¥</span>
-                {totals.totalCny.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-            </div>
-          </div>
+            )}
 
-          {/* Collapsible Stats Bar */}
-          {categoryStats.length > 0 && (
-            <div className="px-4 mb-4">
-              <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-                <button 
-                  onClick={() => setIsStatsExpanded(!isStatsExpanded)}
-                  className="w-full flex items-center justify-between p-4 bg-white hover:bg-slate-50 transition-colors"
-                >
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-bold text-slate-700 text-sm">消费构成</h4>
-                    <span className="text-[10px] text-slate-400 font-bold">CNY 折算</span>
-                  </div>
-                  {isStatsExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
-                </button>
-                
-                {isStatsExpanded && (
-                  <div className="px-4 pb-4 space-y-3">
-                    {categoryStats.map(([cat, amount]) => {
-                      const percentage = (amount / totals.totalCny) * 100;
-                      return (
-                        <div key={cat} className="space-y-1">
-                          <div className="flex justify-between text-[11px] font-bold text-slate-600">
-                            <div className="flex items-center gap-1">
-                              <span>{CATEGORIES[cat as CategoryType]?.icon}</span>
-                              <span>{cat}</span>
-                            </div>
-                            <span>¥ {amount.toLocaleString()}</span>
-                          </div>
-                          <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                            <div 
-                              className={`h-full rounded-full transition-all duration-700 ${isViewingArchived ? 'bg-indigo-400' : isDomesticMode ? 'bg-orange-400' : 'bg-blue-400'}`}
-                              style={{ width: `${Math.max(percentage, 5)}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+            <div className="px-4 pb-12 flex-1">
+              <div className="flex items-center justify-between mb-3 px-1">
+                <h4 className="font-bold text-slate-700 text-sm">记录流水</h4>
+                <div className="flex items-center gap-1 bg-white border border-slate-200 px-3 py-1.5 rounded-full text-[10px] font-black text-slate-500 shadow-sm relative">
+                  <Filter className="w-3 h-3 text-slate-400" />
+                  <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value as any)} className="bg-transparent outline-none appearance-none pr-4">{['全部', ...Object.keys(CATEGORIES)].map(c => <option key={c} value={c}>{c}</option>)}</select>
+                  <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 pointer-events-none" />
+                </div>
+              </div>
+              <div className="space-y-2">
+                {sortedExpenses.length > 0 ? sortedExpenses.map(expense => (
+                  <ExpenseItem key={expense.id} expense={expense} isDomestic={isDomesticMode} onClick={() => { setSelectedExpenseForDetail(expense); setIsDetailModalOpen(true); }} />
+                )) : (
+                  <div className="text-center py-10 text-slate-300 text-xs italic">暂无流水记录</div>
                 )}
               </div>
             </div>
-          )}
-
-          {/* Expense List Header with Filter & Sort */}
-          <div className="px-4 pb-12 flex-1">
-            <div className="flex items-center justify-between mb-3 px-1">
-              <h4 className="font-bold text-slate-700 text-sm">账单流水</h4>
-              <div className="flex gap-2 items-center">
-                <div className="flex items-center gap-1 bg-white border border-slate-200 px-2.5 py-1 rounded-full text-[10px] font-bold text-slate-500 hover:border-blue-300 transition-colors shadow-sm relative group">
-                  <Filter className="w-3 h-3 text-slate-400" />
-                  <select 
-                    value={categoryFilter} 
-                    onChange={(e) => setCategoryFilter(e.target.value as any)}
-                    className="bg-transparent outline-none appearance-none cursor-pointer pr-4"
-                  >
-                    <option value="全部">全部支出</option>
-                    {Object.keys(CATEGORIES).map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 pointer-events-none" />
-                </div>
-
-                <div className="flex gap-1">
-                  <button 
-                    onClick={() => toggleSort('date')}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold transition-all border ${
-                      sortConfig.field === 'date' 
-                        ? 'bg-blue-100 text-blue-700 border-blue-200' 
-                        : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    日期 {sortConfig.field === 'date' && (sortConfig.order === 'asc' ? '↑' : '↓')}
-                  </button>
-                  <button 
-                    onClick={() => toggleSort('amount')}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold transition-all border ${
-                      sortConfig.field === 'amount' 
-                        ? 'bg-blue-100 text-blue-700 border-blue-200' 
-                        : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    金额 {sortConfig.field === 'amount' && (sortConfig.order === 'asc' ? '↑' : '↓')}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              {sortedExpenses.length === 0 ? (
-                <div className="text-center py-12 flex flex-col items-center gap-3">
-                  <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center text-3xl opacity-50 grayscale">✈️</div>
-                  <div className="text-slate-400 text-sm font-medium">
-                    {categoryFilter === '全部' ? '还没有记账，点击右下角开始吧' : `暂无 ${categoryFilter} 类支出记录`}
-                  </div>
-                </div>
-              ) : (
-                sortedExpenses.map(expense => (
-                  <div 
-                    key={expense.id}
-                    onClick={() => {
-                      setSelectedExpenseForDetail(expense);
-                      setIsDetailModalOpen(true);
-                    }}
-                    className="bg-white rounded-xl p-4 flex items-center justify-between active:scale-[0.98] transition-all cursor-pointer shadow-sm border border-slate-100 hover:border-blue-100 hover:shadow-md"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 flex-shrink-0 rounded-full bg-slate-50 flex items-center justify-center text-xl shadow-inner border border-slate-100">
-                        {CATEGORIES[expense.category]?.icon || '📦'}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-slate-800 text-sm truncate flex items-center gap-2">
-                          <span>{expense.category}{expense.subCategory ? `-${expense.subCategory}` : ''}</span>
-                          <span className="flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded-md font-black">
-                            {expense.paymentMethod === '现金' && <Banknote className="w-3 h-3" />}
-                            {expense.paymentMethod === '信用卡' && <CreditCard className="w-3 h-3" />}
-                            {expense.paymentMethod}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 truncate">
-                          <span className="flex-shrink-0 font-medium">{expense.date.split('-').slice(1).join('-')}</span>
-                          {expense.remark && (
-                            <>
-                              <span className="text-slate-300">•</span>
-                              <span className="truncate italic opacity-80">{expense.remark}</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right flex-shrink-0 ml-3">
-                      <div className="font-bold text-slate-800 text-sm">
-                        {expense.currency} {expense.amount.toLocaleString()}
-                      </div>
-                      {!isDomesticMode && !expense.skipRate && (
-                        <div className="text-[10px] text-slate-400 font-medium">
-                          ≈ ¥ {(expense.amount * (expense.rate || 1)).toLocaleString(undefined, { maximumFractionDigits: 1 })}
-                        </div>
-                      )}
-                      {expense.skipRate && (
-                        <div className="text-[9px] text-orange-500 font-black tracking-tight">不计入总额</div>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex-1 flex flex-col animate-in fade-in slide-in-from-left-4 duration-300">
+            <ItineraryPage 
+              book={activeBook} 
+              onUpdate={updates => handleUpdateBook(activeBook.id, updates)}
+              toggleChecklistItem={toggleChecklistItem}
+              addChecklistItem={addChecklistItem}
+            />
+          </div>
+        )
       ) : (
-        <div className="flex-1 flex flex-col items-center justify-center text-slate-400 px-10 text-center animate-in fade-in duration-500">
-          <div className="w-20 h-20 bg-slate-100 rounded-3xl flex items-center justify-center mb-6 shadow-inner">
-             <Layers className="w-10 h-10 opacity-20" />
-          </div>
-          <p className="text-sm font-black text-slate-500 mb-1">开启一段新的旅程</p>
-          <p className="text-xs opacity-60">点击左上角菜单打开侧边栏来创建旅行账本</p>
-        </div>
-      )}
-
-      {/* FAB */}
-      {!isViewingArchived && activeBook && (
-        <button 
-          onClick={() => {
-            setEditingExpense(null);
-            setIsExpenseModalOpen(true);
-          }}
-          className="fixed bottom-6 right-6 w-14 h-14 rounded-full bg-blue-600 text-white shadow-2xl flex items-center justify-center active:scale-90 transition-transform z-40 border-4 border-white/20 hover:bg-blue-700"
-        >
-          <Plus className="w-8 h-8" />
-        </button>
+        <EmptyState />
       )}
 
       {/* Modals */}
-      <Modal isOpen={isBookModalOpen} onClose={() => setIsBookModalOpen(false)} title="创建新账本">
-        <BookForm onSubmit={handleCreateBook} />
-      </Modal>
+      <Modal isOpen={isBookModalOpen} onClose={() => setIsBookModalOpen(false)} title="创建新旅程"><BookForm templates={packingTemplates} onSubmit={handleCreateBook} /></Modal>
+      <Modal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} title="设置"><SettingsModal activeBook={activeBook} onArchive={handleArchiveBook} onDelete={handleDeleteBook} onUpdate={handleUpdateBook} onExport={handleExport} onImportClick={() => fileInputRef.current?.click()} /></Modal>
+      <Modal isOpen={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} title="清单模板管理"><TemplateManager templates={packingTemplates} onUpdate={updatePackingTemplate} /></Modal>
+      <Modal isOpen={isExpenseModalOpen} onClose={() => setIsExpenseModalOpen(false)} title={editingExpense ? "修改记录" : "记录支出"}>{activeBook && <ExpenseForm initialValues={editingExpense || undefined} activeBook={activeBook} onSubmit={handleSaveExpense} />}</Modal>
+      <Modal isOpen={isExchangeModalOpen} onClose={() => setIsExchangeModalOpen(false)} title="汇率管理">{activeBook && <ExchangeForm book={activeBook} onSave={handleUpdateRates} />}</Modal>
+      <Modal isOpen={isDetailModalOpen} onClose={() => setIsDetailModalOpen(false)} title="流水详情">{selectedExpenseForDetail && <ExpenseDetail expense={selectedExpenseForDetail} onEdit={() => { setEditingExpense(selectedExpenseForDetail); setIsDetailModalOpen(false); setIsExpenseModalOpen(true); }} onDelete={() => confirm('删除？') && handleDeleteExpense(selectedExpenseForDetail.id)} isArchived={isViewingArchived} />}</Modal>
+      <input type="file" ref={fileInputRef} className="hidden" accept=".json" onChange={handleImport} />
 
-      <Modal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} title="系统与账本设置">
-        <div className="space-y-8">
-          {activeBook && (
-            <section className="space-y-4">
-              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">当前账本管理</h4>
-              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-4">
-                <div>
-                  <label className="block text-sm font-black text-slate-600 mb-2">账本名称</label>
-                  <input 
-                    className="w-full p-3 rounded-xl bg-white border border-slate-200 font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                    defaultValue={activeBook?.name}
-                    onBlur={(e) => {
-                      if (activeBook) setBooks(books.map(b => b.id === activeBook.id ? { ...b, name: e.target.value } : b));
-                    }}
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-3">
-                  <button 
-                    onClick={() => handleArchiveBook(activeBook!.id)}
-                    className="flex items-center justify-center gap-2 w-full p-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-black text-xs hover:bg-slate-100 transition-colors"
-                  >
-                    <Archive className="w-4 h-4" />
-                    {activeBook?.isArchived ? '从存档中移出' : '移入存档'}
-                  </button>
-                  <button 
-                    onClick={() => {
-                      if (window.confirm('确定要彻底删除此账本吗？')) {
-                        handleDeleteBook(activeBook!.id);
-                      }
-                    }}
-                    className="flex items-center justify-center gap-2 w-full p-3 rounded-xl bg-red-50 text-red-600 font-black text-xs hover:bg-red-100 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    删除此账本
-                  </button>
-                </div>
-              </div>
-            </section>
-          )}
+      {/* Add Button */}
+      {!isViewingArchived && activeBook && activeTab === 'ledger' && (
+        <button onClick={() => { setEditingExpense(null); setIsExpenseModalOpen(true); }} className="fixed bottom-24 right-6 w-14 h-14 rounded-full bg-blue-600 text-white shadow-2xl flex items-center justify-center active:scale-90 transition-transform z-40 border-4 border-white/20"><Plus className="w-8 h-8" /></button>
+      )}
 
-          <section className="space-y-4">
-            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">全域数据管理</h4>
-            <div className="grid grid-cols-2 gap-3">
-              <button 
-                onClick={handleExport}
-                className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl bg-indigo-50 text-indigo-700 font-black border border-indigo-100 hover:bg-indigo-100 transition-all active:scale-95 shadow-sm"
-              >
-                <Download className="w-6 h-6" />
-                <span className="text-xs">导出全部备份</span>
-              </button>
-              <button 
-                onClick={() => fileInputRef.current?.click()}
-                className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl bg-amber-50 text-amber-700 font-black border border-amber-100 hover:bg-amber-100 transition-all active:scale-95 shadow-sm"
-              >
-                <Upload className="w-6 h-6" />
-                <span className="text-xs">导入数据恢复</span>
-                <input type="file" ref={fileInputRef} className="hidden" accept=".json" onChange={handleImport} />
-              </button>
-            </div>
-            <p className="text-[10px] text-slate-400 italic text-center px-4">建议定期导出备份文件，以防本地浏览器数据丢失。</p>
-          </section>
+      {/* Bottom Nav */}
+      {activeBook && (
+        <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto h-20 bg-white border-t border-slate-100 px-8 flex items-center justify-between z-40">
+          <button onClick={() => setActiveTab('ledger')} className={`flex flex-col items-center gap-1 transition-all ${activeTab === 'ledger' ? 'text-blue-600' : 'text-slate-400'}`}>
+            <Briefcase className={`w-6 h-6 ${activeTab === 'ledger' ? 'fill-blue-50' : ''}`} />
+            <span className="text-[10px] font-black">账本</span>
+          </button>
+          <button onClick={() => setActiveTab('itinerary')} className={`flex flex-col items-center gap-1 transition-all ${activeTab === 'itinerary' ? 'text-blue-600' : 'text-slate-400'}`}>
+            <Navigation className={`w-6 h-6 ${activeTab === 'itinerary' ? 'fill-blue-50' : ''}`} />
+            <span className="text-[10px] font-black">行程</span>
+          </button>
+        </nav>
+      )}
+    </div>
+  );
+}
+
+// --- Specific Page Components ---
+
+function ItineraryPage({ book, onUpdate, toggleChecklistItem, addChecklistItem }: { book: Book, onUpdate: (updates: Partial<Book>) => void, toggleChecklistItem: (id: string) => void, addChecklistItem: (text: string) => void }) {
+  const [showTransportForm, setShowTransportForm] = useState(false);
+  const [showHotelForm, setShowHotelForm] = useState(false);
+  const [isChecklistExpanded, setIsChecklistExpanded] = useState(true);
+
+  const addTransport = (transport: Flight) => onUpdate({ flights: [...(book.flights || []), transport] });
+  const addHotel = (hotel: Accommodation) => onUpdate({ accommodations: [...(book.accommodations || []), hotel] });
+  const updateRace = (race: RaceInfo) => onUpdate({ raceInfo: race });
+  
+  const removeTransport = (id: string) => onUpdate({ flights: book.flights?.filter(f => f.id !== id) });
+  const removeHotel = (id: string) => onUpdate({ accommodations: book.accommodations?.filter(h => h.id !== id) });
+
+  return (
+    <div className="p-4 space-y-6 pb-24">
+      {/* Transport Section */}
+      <section className="space-y-3">
+        <div className="flex justify-between items-center px-1">
+          <h4 className="font-bold text-slate-700 text-sm flex items-center gap-2"><Navigation className="w-4 h-4 text-blue-500" /> 交通信息</h4>
+          <button onClick={() => setShowTransportForm(true)} className="text-blue-600 p-1 hover:bg-blue-50 rounded-full"><Plus className="w-5 h-5" /></button>
         </div>
-      </Modal>
-
-      <Modal isOpen={isExpenseModalOpen} onClose={() => { setIsExpenseModalOpen(false); setEditingExpense(null); }} title={editingExpense ? "修改流水" : "记录支出"}>
-        {activeBook && <ExpenseForm initialValues={editingExpense || undefined} activeBook={activeBook} onSubmit={handleSaveExpense} />}
-      </Modal>
-
-      <Modal isOpen={isExchangeModalOpen} onClose={() => setIsExchangeModalOpen(false)} title="汇率管理">
-        {activeBook && <ExchangeForm book={activeBook} onSave={handleUpdateRates} />}
-      </Modal>
-
-      <Modal isOpen={isDetailModalOpen} onClose={() => setIsDetailModalOpen(false)} title="流水详情">
-        {selectedExpenseForDetail && (
-          <div className="space-y-6">
-            <div className="flex items-center justify-center flex-col py-6 bg-slate-50 rounded-2xl border border-slate-100">
-              <div className="w-16 h-16 bg-white rounded-full flex items-center justify-center text-4xl shadow-sm mb-3">
-                {CATEGORIES[selectedExpenseForDetail.category]?.icon || '📦'}
+        <div className="space-y-2">
+          {book.flights?.map(f => (
+            <div key={f.id} className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col gap-3 group">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                    <div className="bg-blue-50 text-blue-600 px-2 py-0.5 rounded text-[10px] font-black">{f.flightNo}</div>
+                    <div className="text-[10px] font-bold text-slate-400">{f.time.split('T')[0].split('-').slice(1).join('/')}</div>
+                </div>
+                <button onClick={() => removeTransport(f.id)} className="text-slate-300 hover:text-red-500 p-1 transition-colors"><X className="w-4 h-4" /></button>
               </div>
-              <div className="text-3xl font-black text-slate-800">
-                <span className="text-lg font-bold opacity-60 mr-1">{selectedExpenseForDetail.currency}</span>
-                {selectedExpenseForDetail.amount.toLocaleString()}
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex-1">
+                  <div className="text-lg font-black text-slate-800 leading-tight">{f.from}</div>
+                  <div className="text-xs font-bold text-slate-400 mt-0.5">{f.time.split('T')[1]} 出发</div>
+                </div>
+                <ArrowRight className="w-4 h-4 text-slate-300" />
+                <div className="flex-1 text-right">
+                  <div className="text-lg font-black text-slate-800 leading-tight">{f.to}</div>
+                  <div className="text-xs font-bold text-slate-400 mt-0.5">{f.arrivalTime?.split('T')[1] || '--:--'} 到达</div>
+                </div>
               </div>
-              {!isDomesticMode && !selectedExpenseForDetail.skipRate && (
-                 <div className="text-slate-400 font-black mt-1">
-                   ≈ ¥ {(selectedExpenseForDetail.amount * (selectedExpenseForDetail.rate || 1)).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                 </div>
+              {f.arrivalTime && f.arrivalTime.split('T')[0] !== f.time.split('T')[0] && (
+                <div className="text-[9px] font-black text-amber-600 text-center bg-amber-50 rounded py-0.5">到达日期: {f.arrivalTime.split('T')[0]}</div>
               )}
             </div>
-            <div className="space-y-4 px-2">
-               <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">消费日期</span><span className="text-slate-800 font-black">{selectedExpenseForDetail.date}</span></div>
-               <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">分类/项目</span><span className="text-slate-800 font-black">{selectedExpenseForDetail.category}{selectedExpenseForDetail.subCategory && <span className="text-blue-500 ml-1">#{selectedExpenseForDetail.subCategory}</span>}</span></div>
-               <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">支付方式</span><span className="text-slate-800 font-black flex items-center gap-1">
-                 {selectedExpenseForDetail.paymentMethod === '现金' && <Banknote className="w-4 h-4" />}
-                 {selectedExpenseForDetail.paymentMethod === '信用卡' && <CreditCard className="w-4 h-4" />}
-                 {selectedExpenseForDetail.paymentMethod}
-               </span></div>
-               {selectedExpenseForDetail.platform && <div className="flex justify-between items-center text-sm"><span className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">预订平台</span><span className="text-indigo-600 font-black">{selectedExpenseForDetail.platform}</span></div>}
-               {selectedExpenseForDetail.remark && <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 italic text-slate-600 text-sm">“{selectedExpenseForDetail.remark}”</div>}
-            </div>
-            {!isViewingArchived && (
-              <div className="pt-6 flex gap-3">
-                <button onClick={() => { setEditingExpense(selectedExpenseForDetail); setIsDetailModalOpen(false); setIsExpenseModalOpen(true); }} className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-lg active:scale-95 transition-all text-sm">✏️ 修改</button>
-                <button onClick={() => { if (confirm('确定删除？')) handleDeleteExpense(selectedExpenseForDetail.id); }} className="flex-1 py-4 bg-red-50 text-red-600 rounded-2xl font-black active:scale-95 transition-all text-sm">🗑️ 删除</button>
+          ))}
+          {(!book.flights || book.flights.length === 0) && <p className="text-center py-4 text-slate-300 text-xs italic">暂无交通记录</p>}
+        </div>
+      </section>
+
+      {/* Running Race Section */}
+      {book.tags.includes('越野跑') && (
+        <section className="space-y-3">
+          <h4 className="font-bold text-slate-700 text-sm flex items-center gap-2 px-1"><Trophy className="w-4 h-4 text-amber-500" /> 越野跑赛事</h4>
+          <RaceInfoForm race={book.raceInfo} onUpdate={updateRace} />
+        </section>
+      )}
+
+      {/* Accommodations Section */}
+      <section className="space-y-3">
+        <div className="flex justify-between items-center px-1">
+          <h4 className="font-bold text-slate-700 text-sm flex items-center gap-2"><Home className="w-4 h-4 text-emerald-500" /> 住宿安排</h4>
+          <button onClick={() => setShowHotelForm(true)} className="text-emerald-600 p-1 hover:bg-emerald-50 rounded-full"><Plus className="w-5 h-5" /></button>
+        </div>
+        <div className="space-y-2">
+          {book.accommodations?.map(h => (
+            <div key={h.id} className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between group">
+              <div className="flex-1 min-w-0">
+                <div className="font-black text-slate-800 text-sm">{h.name}</div>
+                <div className="text-[10px] text-slate-400 font-bold truncate">{h.address}</div>
+                <div className="text-[10px] text-blue-500 font-black mt-1 uppercase tracking-tighter">{h.dateRange}</div>
               </div>
-            )}
-          </div>
-        )}
+              <button onClick={() => removeHotel(h.id)} className="ml-2 text-slate-300 hover:text-red-500 p-1 transition-opacity"><X className="w-4 h-4" /></button>
+            </div>
+          ))}
+          {(!book.accommodations || book.accommodations.length === 0) && <p className="text-center py-4 text-slate-300 text-xs italic">暂无住宿安排</p>}
+        </div>
+      </section>
+
+      {/* Checklist Section */}
+      <section className="space-y-3">
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+          <button onClick={() => setIsChecklistExpanded(!isChecklistExpanded)} className="w-full flex items-center justify-between p-4 hover:bg-slate-50">
+            <div className="flex items-center gap-2"><ListChecks className="w-4 h-4 text-blue-500" /><h4 className="font-bold text-slate-700 text-sm">出行必备清单</h4></div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-black text-slate-400">{book.checklist.filter(i => i.checked).length} / {book.checklist.length}</span>
+              {isChecklistExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+            </div>
+          </button>
+          {isChecklistExpanded && (
+            <div className="px-4 pb-4 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                {book.checklist.map(item => (
+                  <div key={item.id} onClick={() => toggleChecklistItem(item.id)} className="flex items-center gap-2 p-2 rounded-xl hover:bg-slate-50 cursor-pointer transition-colors group">
+                    <div className={`w-5 h-5 rounded flex items-center justify-center border-2 transition-all ${item.checked ? 'bg-blue-600 border-blue-600' : 'border-slate-200 bg-white'}`}>
+                      {item.checked && <Check className="w-3 h-3 text-white" />}
+                    </div>
+                    <span className={`text-xs font-bold transition-all truncate ${item.checked ? 'text-slate-300 line-through' : 'text-slate-600'}`}>{item.text}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 pt-4 border-t border-slate-100"><ChecklistAdder onAdd={addChecklistItem} /></div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <Modal isOpen={showTransportForm} onClose={() => setShowTransportForm(false)} title="新增交通信息">
+        <TransportForm onSubmit={f => { addTransport(f); setShowTransportForm(false); }} />
+      </Modal>
+      <Modal isOpen={showHotelForm} onClose={() => setShowHotelForm(false)} title="新增住宿安排">
+        <HotelForm onSubmit={h => { addHotel(h); setShowHotelForm(false); }} />
       </Modal>
     </div>
   );
 }
 
-// --- Form Sub-components ---
+// --- Forms ---
 
-function BookForm({ onSubmit }: { onSubmit: (name: string, countries: string[], year: string, duration: number) => void }) {
+function TransportForm({ onSubmit }: { onSubmit: (f: Flight) => void }) {
+  const [f, setF] = useState<Partial<Flight>>({ 
+      flightNo: '', 
+      from: '', 
+      to: '', 
+      time: new Date().toISOString().slice(0, 16),
+      arrivalTime: new Date().toISOString().slice(0, 16)
+  });
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1">
+        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">航班号 / 车次号</label>
+        <input className="w-full p-3 bg-slate-50 border rounded-xl font-black text-sm" placeholder="如: CX888 / G123" value={f.flightNo} onChange={e => setF({ ...f, flightNo: e.target.value })} />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">起点站</label>
+            <input className="w-full p-3 bg-slate-50 border rounded-xl font-black text-sm" placeholder="城市/航站楼" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} />
+        </div>
+        <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">终点站</label>
+            <input className="w-full p-3 bg-slate-50 border rounded-xl font-black text-sm" placeholder="目的地" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} />
+        </div>
+      </div>
+      <div className="space-y-1">
+        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">出发日期与时间</label>
+        <input type="datetime-local" className="w-full p-3 bg-slate-50 border rounded-xl font-black text-sm" value={f.time} onChange={e => setF({ ...f, time: e.target.value })} />
+      </div>
+      <div className="space-y-1">
+        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest text-blue-600">预计到达时间</label>
+        <input type="datetime-local" className="w-full p-3 bg-slate-50 border-2 border-blue-50 rounded-xl font-black text-sm" value={f.arrivalTime} onChange={e => setF({ ...f, arrivalTime: e.target.value })} />
+      </div>
+      <button onClick={() => onSubmit({ id: Date.now().toString(), ...f } as Flight)} className="w-full py-4 bg-blue-600 text-white font-black rounded-2xl shadow-xl transition-transform active:scale-95">保存交通信息</button>
+    </div>
+  );
+}
+
+function RaceInfoForm({ race, onUpdate }: { race?: RaceInfo, onUpdate: (r: RaceInfo) => void }) {
+  const [r, setR] = useState<RaceInfo>(race || { group: '', distance: '', elevation: '', date: '' });
+  const save = () => onUpdate(r);
+  return (
+    <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">组别名称</label><input className="w-full p-2.5 bg-slate-50 border rounded-lg font-black text-xs" placeholder="如: UTMB / CCC" value={r.group} onChange={e => setR({ ...r, group: e.target.value })} onBlur={save} /></div>
+        <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">比赛日期</label><input type="date" className="w-full p-2.5 bg-slate-50 border rounded-lg font-black text-xs" value={r.date} onChange={e => setR({ ...r, date: e.target.value })} onBlur={save} /></div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">距离 (KM)</label><input type="number" className="w-full p-2.5 bg-slate-50 border rounded-lg font-black text-xs" value={r.distance} onChange={e => setR({ ...r, distance: e.target.value })} onBlur={save} /></div>
+        <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">总爬升 (M)</label><input type="number" className="w-full p-2.5 bg-slate-50 border rounded-lg font-black text-xs" value={r.elevation} onChange={e => setR({ ...r, elevation: e.target.value })} onBlur={save} /></div>
+      </div>
+    </div>
+  );
+}
+
+function HotelForm({ onSubmit }: { onSubmit: (h: Accommodation) => void }) {
+  const [h, setH] = useState<Partial<Accommodation>>({ name: '', address: '', dateRange: '' });
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1"><label className="text-[10px] font-black text-slate-400">酒店/民宿名称</label><input className="w-full p-3 bg-slate-50 border rounded-xl font-black text-sm" placeholder="如: Ritz-Carlton Paris" value={h.name} onChange={e => setH({ ...h, name: e.target.value })} /></div>
+      <div className="space-y-1"><label className="text-[10px] font-black text-slate-400">详细地址</label><input className="w-full p-3 bg-slate-50 border rounded-xl font-black text-sm" placeholder="填写具体方位或地图坐标" value={h.address} onChange={e => setH({ ...h, address: e.target.value })} /></div>
+      <div className="space-y-1"><label className="text-[10px] font-black text-slate-400">入离日期</label><input className="w-full p-3 bg-slate-50 border rounded-xl font-black text-sm" placeholder="如: 08/20 - 08/25" value={h.dateRange} onChange={e => setH({ ...h, dateRange: e.target.value })} /></div>
+      <button onClick={() => onSubmit({ id: Date.now().toString(), ...h } as Accommodation)} className="w-full py-4 bg-emerald-600 text-white font-black rounded-2xl shadow-xl transition-transform active:scale-95">保存住宿安排</button>
+    </div>
+  );
+}
+
+// --- Helper UI Components ---
+
+function DashboardCard({ book, status, totalCny, isArchived }: { book: Book, status: any, totalCny: number, isArchived: boolean }) {
+  return (
+    <div className="px-4 py-3">
+      <div className={`px-5 py-5 rounded-3xl shadow-xl transition-all flex flex-col gap-4 relative overflow-hidden ${
+        isArchived ? 'bg-gradient-to-br from-slate-700 to-indigo-900' :
+        status?.type === 'UPCOMING' ? 'bg-gradient-to-br from-amber-400 to-orange-500 shadow-amber-200' :
+        'bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-200'
+      } text-white`}>
+        <div className="flex justify-between items-start z-10">
+          <div className="flex flex-col">
+            <div className="text-[11px] font-black opacity-80 uppercase tracking-widest mb-1">{isArchived ? '历史存档记录' : status?.type === 'UPCOMING' ? '准备出发' : '累计旅途支出'}</div>
+            <div className="text-3xl font-black flex items-baseline gap-1.5"><span className="text-sm font-bold opacity-80">¥</span>{totalCny.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</div>
+          </div>
+          {status && !isArchived && (
+            <div className="bg-white/20 backdrop-blur-md px-4 py-2 rounded-2xl flex flex-col items-center min-w-[80px]">
+              <div className="text-[10px] font-black opacity-70 uppercase mb-0.5 tracking-tighter">{status.type === 'UPCOMING' ? '倒计时' : '进行中'}</div>
+              <div className="text-xl font-black">{status.type === 'UPCOMING' ? `${status.value}d` : `Day ${status.value}`}</div>
+            </div>
+          )}
+        </div>
+        <div className="z-10 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 bg-black/10 rounded-full px-2.5 py-1 text-[10px] font-black uppercase"><Calendar className="w-3 h-3" />{book.startDate.replace(/-/g, '/')}</div>
+            <div className="flex items-center gap-1 bg-black/10 rounded-full px-2.5 py-1 text-[10px] font-black uppercase"><Clock className="w-3 h-3" />{book.duration} DAYS</div>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {book.tags.slice(0, 2).map(tag => (
+                <span key={tag} className="text-[8px] font-black px-1.5 py-0.5 bg-white/20 rounded uppercase tracking-tighter">{tag}</span>
+            ))}
+          </div>
+        </div>
+        <Compass className="absolute -right-6 -bottom-6 w-32 h-32 opacity-10 pointer-events-none" />
+      </div>
+    </div>
+  );
+}
+
+// Fix: Add optional key property to props type to satisfy React's requirements when used in map()
+function ExpenseItem({ expense, isDomestic, onClick }: { expense: Expense, isDomestic: boolean, onClick: () => void, key?: any }) {
+  return (
+    <div onClick={onClick} className="bg-white rounded-2xl p-4 flex items-center justify-between shadow-sm border border-slate-100 active:scale-[0.98] transition-all cursor-pointer">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-10 h-10 flex-shrink-0 rounded-full bg-slate-50 flex items-center justify-center text-xl">{CATEGORIES[expense.category]?.icon || '📦'}</div>
+        <div className="flex-1 min-w-0">
+          <div className="font-bold text-slate-800 text-sm truncate">{expense.category}{expense.subCategory ? `-${expense.subCategory}` : ''}</div>
+          <div className="text-[10px] text-slate-400 font-bold">{expense.date.split('-').slice(1).join('/')} · {expense.paymentMethod}</div>
+        </div>
+      </div>
+      <div className="text-right flex-shrink-0 ml-3">
+        <div className="font-black text-slate-800 text-sm">{expense.currency} {expense.amount.toLocaleString()}</div>
+        {!isDomestic && !expense.skipRate && <div className="text-[10px] text-slate-400 font-bold">≈ ¥ {(expense.amount * (expense.rate || 1)).toLocaleString()}</div>}
+      </div>
+    </div>
+  );
+}
+
+function SettingsModal({ activeBook, onArchive, onDelete, onUpdate, onExport, onImportClick }: { activeBook?: Book, onArchive: (id: string) => void, onDelete: (id: string) => void, onUpdate: (id: string, updates: any) => void, onExport: () => void, onImportClick: () => void }) {
+  return (
+    <div className="space-y-6">
+      {activeBook && (
+        <div className="space-y-4">
+          <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">账本设置</h4>
+          <BookEditForm book={activeBook} onUpdate={updates => onUpdate(activeBook.id, updates)} />
+          <div className="space-y-2">
+            <button onClick={() => onArchive(activeBook.id)} className="w-full p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-black text-xs flex items-center justify-center gap-2"><Archive className="w-4 h-4" />{activeBook.isArchived ? '移出存档' : '归档该账本'}</button>
+            <button onClick={() => confirm('彻底删除该账本数据吗？') && onDelete(activeBook.id)} className="w-full p-4 rounded-xl bg-red-50 text-red-600 font-black text-xs flex items-center justify-center gap-2"><Trash2 className="w-4 h-4" />删除账本</button>
+          </div>
+        </div>
+      )}
+      <div className="space-y-4 border-t pt-6">
+        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">数据同步</h4>
+        <div className="grid grid-cols-2 gap-3">
+          <button onClick={onExport} className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl bg-indigo-50 text-indigo-700 font-black border border-indigo-100"><Download className="w-6 h-6" /><span className="text-xs">导出全部</span></button>
+          <button onClick={onImportClick} className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl bg-amber-50 text-amber-700 font-black border border-amber-100"><Upload className="w-6 h-6" /><span className="text-xs">导入数据</span></button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EmptyState() {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center text-slate-400 px-10 text-center">
+      <div className="w-20 h-20 bg-slate-100 rounded-3xl flex items-center justify-center mb-6 shadow-inner"><Layers className="w-10 h-10 opacity-20" /></div>
+      <p className="text-sm font-black text-slate-500 mb-1">开启一段新的旅程</p>
+      <p className="text-xs opacity-60">点击左上角菜单打开侧边栏来创建旅行账本</p>
+    </div>
+  );
+}
+
+function ChecklistAdder({ onAdd }: { onAdd: (text: string) => void }) {
+  const [text, setText] = useState('');
+  const handleAdd = () => { if (text.trim()) { onAdd(text.trim()); setText(''); } };
+  return (
+    <div className="flex gap-2">
+      <input className="flex-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-bold text-xs outline-none" placeholder="增加必备物品..." value={text} onChange={e => setText(e.target.value)} onKeyPress={e => e.key === 'Enter' && handleAdd()} />
+      <button onClick={handleAdd} className="px-4 bg-blue-600 text-white rounded-xl font-black text-xs">增加</button>
+    </div>
+  );
+}
+
+function TemplateManager({ templates, onUpdate }: { templates: PackingTemplate[], onUpdate: (tagName: string, items: string[]) => void }) {
+  const [activeTag, setActiveTag] = useState(templates[0]?.tagName || '');
+  const currentTemplate = templates.find(t => t.tagName === activeTag);
+  const [itemInput, setItemInput] = useState('');
+  const handleAddItem = () => { if (itemInput.trim() && currentTemplate) { onUpdate(activeTag, [...currentTemplate.items, itemInput.trim()]); setItemInput(''); } };
+  const removeItem = (itemText: string) => { if (currentTemplate) onUpdate(activeTag, currentTemplate.items.filter(i => i !== itemText)); };
+  return (
+    <div className="space-y-6">
+      <div className="flex gap-2 overflow-x-auto pb-2 horizontal-scroll">
+        {templates.map(t => (<button key={t.tagName} onClick={() => setActiveTag(t.tagName)} className={`px-4 py-2 rounded-xl font-black text-xs transition-all flex-shrink-0 ${activeTag === t.tagName ? 'bg-blue-600 text-white shadow-md' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}>{t.tagName}</button>))}
+      </div>
+      <div className="space-y-3">
+        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">清单模板内容</label>
+        <div className="flex flex-wrap gap-2 min-h-[100px] p-4 bg-slate-50 rounded-2xl border border-slate-100">
+          {currentTemplate?.items.map(item => (<div key={item} className="flex items-center gap-1.5 px-3 py-1.5 bg-white rounded-lg border border-slate-200 shadow-sm animate-in zoom-in-95"><span className="text-xs font-bold text-slate-600">{item}</span><button onClick={() => removeItem(item)} className="p-0.5 text-slate-300 hover:text-red-500"><X className="w-3 h-3" /></button></div>))}
+          {(!currentTemplate || currentTemplate.items.length === 0) && <p className="text-slate-300 text-xs italic">此模板暂无物品</p>}
+        </div>
+        <div className="flex gap-2">
+          <input className="flex-1 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 font-bold text-sm outline-none" placeholder="新增模板物品..." value={itemInput} onChange={e => setItemInput(e.target.value)} onKeyPress={e => e.key === 'Enter' && handleAddItem()} />
+          <button onClick={handleAddItem} className="px-6 bg-slate-800 text-white rounded-xl font-black text-sm">添加</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BookForm({ templates, onSubmit }: { templates: PackingTemplate[], onSubmit: (name: string, countries: string[], startDate: string, duration: number, tags: string[]) => void }) {
   const [name, setName] = useState('');
-  const [year, setYear] = useState(new Date().getFullYear().toString());
+  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [duration, setDuration] = useState<number>(1);
   const [selectedCountries, setSelectedCountries] = useState<string[]>([]);
-  const [showAll, setShowAll] = useState(false);
-  
-  const years = useMemo(() => {
-    const currentYear = new Date().getFullYear();
-    const result = [];
-    for (let y = currentYear + 1; y >= currentYear - 5; y--) {
-      result.push(y.toString());
-    }
-    return result;
-  }, []);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [customTagName, setCustomTagName] = useState('');
+  const [localTags, setLocalTags] = useState(templates.map(t => t.tagName));
 
-  const toggleCountry = (country: string) => setSelectedCountries(prev => prev.includes(country) ? prev.filter(c => c !== country) : [...prev, country]);
-  const displayedCountries = useMemo(() => showAll ? COUNTRIES : COUNTRIES.slice(0, 10), [showAll]);
+  const toggleTag = (tagName: string) => { setSelectedTags(prev => prev.includes(tagName) ? prev.filter(t => t !== tagName) : [...prev, tagName]); };
+  
+  const handleAddCustomTag = () => {
+    if (customTagName.trim() && !localTags.includes(customTagName.trim())) {
+        const newTag = customTagName.trim();
+        setLocalTags([...localTags, newTag]);
+        setSelectedTags([...selectedTags, newTag]);
+        setCustomTagName('');
+    }
+  };
 
   return (
     <div className="space-y-6">
-      <div>
-        <label className="block text-sm font-black text-slate-700 mb-2">旅行/账本名称</label>
-        <div className="relative">
-          <Briefcase className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
-          <input 
-            autoFocus 
-            className="w-full pl-12 pr-4 py-4 rounded-xl bg-slate-50 border border-slate-200 outline-none focus:ring-2 focus:ring-blue-500 font-black transition-all" 
-            placeholder="如：2025 欧亚大陆巡游" 
-            value={name} 
-            onChange={e => setName(e.target.value)} 
-          />
-        </div>
-      </div>
-
+      <div className="space-y-2"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">旅程名称</label><input className="w-full px-4 py-4 rounded-xl bg-slate-50 border border-slate-200 outline-none font-black" placeholder="如：2026 珠峰大本营徒步" value={name} onChange={e => setName(e.target.value)} /></div>
       <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">出发年份</label>
-          <div className="relative">
-            <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 z-10" />
-            <select 
-              className="w-full pl-9 pr-8 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black appearance-none focus:ring-2 focus:ring-blue-500 outline-none"
-              value={year}
-              onChange={e => setYear(e.target.value)}
-            >
-              {years.map(y => <option key={y} value={y}>{y} 年</option>)}
-            </select>
-            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
+        <div className="space-y-2"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">出发时间</label><input type="date" className="w-full p-3.5 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={startDate} onChange={e => setStartDate(e.target.value)} /></div>
+        <div className="space-y-2"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">预计时长 (天)</label><input type="number" min="1" className="w-full p-3.5 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={duration} onChange={e => setDuration(parseInt(e.target.value) || 1)} /></div>
+      </div>
+      
+      <div className="space-y-2">
+        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1 flex items-center gap-1"><TagIcon className="w-3 h-3" /> 旅程标签 (支持多选/自定义)</label>
+        <div className="flex flex-wrap gap-2">
+            {localTags.map(tag => (
+                <button key={tag} onClick={() => toggleTag(tag)} className={`px-4 py-2 rounded-xl border-2 text-[11px] font-black transition-all ${selectedTags.includes(tag) ? 'bg-slate-800 border-slate-800 text-white shadow-md' : 'bg-white border-slate-100 text-slate-600'}`}>{tag}</button>
+            ))}
         </div>
-        <div>
-          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">预计时长 (天)</label>
-          <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 group focus-within:ring-2 focus-within:ring-blue-500 transition-all">
-            <Clock className="w-4 h-4 text-slate-400 mr-2" />
-            <input 
-              type="number" 
-              min="1"
-              className="w-full py-3 bg-transparent text-sm font-black focus:outline-none" 
-              placeholder="1" 
-              value={duration} 
-              onChange={e => setDuration(parseInt(e.target.value) || 1)} 
-            />
-          </div>
+        <div className="flex gap-2 mt-2">
+          <input 
+            className="flex-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs font-bold outline-none" 
+            placeholder="自定义标签名..." 
+            value={customTagName} 
+            onChange={e => setCustomTagName(e.target.value)}
+            onKeyPress={e => e.key === 'Enter' && handleAddCustomTag()}
+          />
+          <button onClick={handleAddCustomTag} className="p-2 text-blue-600 hover:bg-blue-50 rounded-full transition-colors"><PlusCircle className="w-6 h-6" /></button>
         </div>
       </div>
 
-      <div>
-        <label className="block text-sm font-black text-slate-700 mb-2 flex items-center gap-2">
-          <MapPin className="w-4 h-4 text-blue-500" />
-          选择目的地 (多选)
-        </label>
-        <div className="flex flex-wrap gap-2 max-h-[25vh] overflow-y-auto pr-1">
-          {displayedCountries.map(c => (
-            <button 
-              key={c.name} 
-              onClick={() => toggleCountry(c.name)} 
-              className={`px-4 py-2.5 rounded-xl border-2 text-sm font-black transition-all flex items-center gap-2 ${
-                selectedCountries.includes(c.name) 
-                  ? 'bg-blue-600 border-blue-600 text-white shadow-md' 
-                  : 'bg-white border-slate-100 text-slate-600 hover:border-blue-200'
-              }`}
-            >
-              <span>{c.name}</span>
-            </button>
-          ))}
-          {!showAll && <button onClick={() => setShowAll(true)} className="px-4 py-2.5 rounded-xl border-2 border-dashed border-slate-300 text-slate-400 text-sm font-black hover:border-blue-400 transition-colors flex items-center gap-1"><Plus className="w-4 h-4" />更多</button>}
-        </div>
+      <div className="space-y-2"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">目的地</label><div className="flex flex-wrap gap-2 max-h-[20vh] overflow-y-auto pr-2 custom-scrollbar">{COUNTRIES.map(c => (<button key={c.name} onClick={() => setSelectedCountries(prev => prev.includes(c.name) ? prev.filter(cn => cn !== c.name) : [...prev, c.name])} className={`px-4 py-2.5 rounded-xl border-2 text-[11px] font-black transition-all ${selectedCountries.includes(c.name) ? 'bg-blue-600 border-blue-600 text-white shadow-md' : 'bg-white border-slate-100 text-slate-600'}`}>{c.name}</button>))}</div></div>
+      <button disabled={!name || selectedCountries.length === 0} onClick={() => onSubmit(name, selectedCountries, startDate, duration, selectedTags)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black shadow-xl transition-transform active:scale-95 disabled:opacity-50">开启旅程账本</button>
+    </div>
+  );
+}
+
+function BookEditForm({ book, onUpdate }: { book: Book, onUpdate: (updates: Partial<Book>) => void }) {
+  const [name, setName] = useState(book.name);
+  const [startDate, setStartDate] = useState(book.startDate);
+  const [duration, setDuration] = useState(book.duration);
+  return (
+    <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+      <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">名称</label><input className="w-full p-3 rounded-xl bg-slate-50 border border-slate-100 font-bold text-sm" value={name} onChange={e => setName(e.target.value)} onBlur={() => onUpdate({ name })} /></div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">出发日期</label><input type="date" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-100 font-bold text-sm" value={startDate} onChange={e => setStartDate(e.target.value)} onBlur={() => onUpdate({ startDate })} /></div>
+        <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">天数</label><input type="number" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-100 font-bold text-sm" value={duration} onChange={e => setDuration(parseInt(e.target.value) || 1)} onBlur={() => onUpdate({ duration })} /></div>
       </div>
-      <button disabled={!name || selectedCountries.length === 0} onClick={() => onSubmit(name, selectedCountries, year, duration)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black disabled:opacity-50 shadow-xl active:scale-[0.98] transition-all text-lg mt-2">生成旅程账本</button>
     </div>
   );
 }
 
 function ExpenseForm({ initialValues, activeBook, onSubmit }: { initialValues?: Expense, activeBook: Book, onSubmit: (data: Partial<Expense>) => void }) {
-  const isDomestic = activeBook.countries.length === 1 && activeBook.countries[0] === '中国';
-  const [formData, setFormData] = useState<Partial<Expense>>(initialValues || { 
-    date: new Date().toISOString().split('T')[0], 
-    category: '餐饮', 
-    currency: (Object.keys(activeBook.currencies)[0] as CurrencyCode) || 'CNY', 
-    paymentMethod: '现金', 
-    skipRate: false, 
-    rate: 1 
-  });
-
-  const currencyOptions = useMemo(() => {
-    const keys = Object.keys(activeBook.currencies) as CurrencyCode[];
-    return !isDomestic && !keys.includes('CNY') ? [...keys, 'CNY' as CurrencyCode] : keys;
-  }, [activeBook.currencies, isDomestic]);
-
-  useEffect(() => {
-    if (!initialValues) setFormData(prev => ({ ...prev, rate: prev.currency === 'CNY' ? 1 : (activeBook.currencies[prev.currency!] || 1) }));
-  }, [formData.currency, activeBook.currencies, initialValues]);
-
+  const [formData, setFormData] = useState<Partial<Expense>>(initialValues || { date: new Date().toISOString().split('T')[0], category: '餐饮', currency: (Object.keys(activeBook.currencies)[0] as CurrencyCode) || 'CNY', paymentMethod: '现金', skipRate: false, rate: 1 });
   const catConfig = CATEGORIES[formData.category as CategoryType] || CATEGORIES['其他'];
-
-  const getPaymentIcon = (pm: PaymentMethod) => {
-    switch (pm) {
-      case '现金': return <Banknote className="w-6 h-6" />;
-      case '信用卡': return <CreditCard className="w-6 h-6" />;
-      default: return <Wallet className="w-6 h-6" />;
-    }
-  };
-
+  const currencyOptions = useMemo(() => { const options = Object.keys(activeBook.currencies); if (!options.includes('CNY')) options.push('CNY'); return options as CurrencyCode[]; }, [activeBook.currencies]);
+  useEffect(() => { if (!initialValues) { const currentRate = formData.currency === 'CNY' ? 1 : (activeBook.currencies[formData.currency!] || 1); setFormData(prev => ({ ...prev, rate: currentRate })); } }, [formData.currency, activeBook.currencies, initialValues]);
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">日期</label>
-          <input type="date" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black" value={formData.date} onChange={e => setFormData({ ...formData, date: e.target.value })} />
-        </div>
-        <div>
-          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">支付方式</label>
-          <div className="flex gap-1">
-            {(['现金', '信用卡', '其他'] as PaymentMethod[]).map(pm => (
-              <button 
-                key={pm} 
-                onClick={() => setFormData({ ...formData, paymentMethod: pm })} 
-                className={`flex-1 p-2 py-3 rounded-xl border flex flex-col items-center gap-1 transition-all ${
-                  formData.paymentMethod === pm 
-                    ? 'bg-blue-600 border-blue-600 text-white shadow-md scale-[1.05]' 
-                    : 'bg-white border-slate-200 text-slate-400 hover:bg-slate-50'
-                }`}
-              >
-                {getPaymentIcon(pm)}
-                <span className="text-[9px] font-black">{pm}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">币种</label>
-          <select className="w-full p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black appearance-none" value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as CurrencyCode })}>{currencyOptions.map(c => <option key={c} value={c}>{c}</option>)}</select>
-        </div>
-        <div>
-          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">金额</label>
-          <input type="number" className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-slate-800 text-xl" placeholder="0.00" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} />
-        </div>
-      </div>
-
-      {!isDomestic && (
-        <div className="flex items-center justify-between p-3 bg-indigo-50 rounded-xl border border-indigo-100">
-          <span className="text-xs font-black text-indigo-800">1 {formData.currency} = {formData.rate} CNY</span>
-          <label className="text-[11px] font-bold text-indigo-600 cursor-pointer flex items-center gap-1.5">
-            <input type="checkbox" checked={formData.skipRate} onChange={e => setFormData({ ...formData, skipRate: e.target.checked })} className="w-4 h-4 rounded" />
-            不计总额
-          </label>
-        </div>
-      )}
-
-      <div>
-        <label className="text-[10px] font-black text-slate-400 uppercase mb-2 block tracking-widest">主分类</label>
-        <div className="flex overflow-x-auto gap-2 py-1 horizontal-scroll">
-          {Object.keys(CATEGORIES).map(cat => (
-            <button 
-              key={cat} 
-              onClick={() => setFormData({ ...formData, category: cat as CategoryType, subCategory: undefined, platform: undefined })} 
-              className={`flex-shrink-0 px-4 py-2.5 rounded-2xl text-[11px] font-black flex flex-col items-center border transition-all ${
-                formData.category === cat ? 'bg-blue-600 text-white border-blue-600 shadow-md scale-105' : 'bg-slate-50 text-slate-500 border-slate-100 hover:border-slate-300'
-              }`}
-            >
-              <span className="text-2xl mb-1">{CATEGORIES[cat as CategoryType]?.icon}</span>
-              {cat}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="space-y-4">
-        {catConfig.subCategories && (
-          <div>
-            <label className="text-[10px] font-black text-slate-400 uppercase mb-2 block tracking-widest">子项</label>
-            <div className="flex flex-wrap gap-2">
-              {catConfig.subCategories.map(sub => (
-                <button 
-                  key={sub} 
-                  onClick={() => setFormData({ ...formData, subCategory: sub })} 
-                  className={`px-3 py-2 rounded-xl text-[10px] font-black border transition-all ${
-                    formData.subCategory === sub ? 'bg-blue-100 border-blue-400 text-blue-800' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'
-                  }`}
-                >
-                  {sub}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {catConfig.platforms && (
-          <div>
-            <label className="text-[10px] font-black text-slate-400 uppercase mb-2 block tracking-widest">预订平台</label>
-            <div className="flex flex-wrap gap-2">
-              {catConfig.platforms.map(p => (
-                <button 
-                  key={p} 
-                  onClick={() => setFormData({ ...formData, platform: p })} 
-                  className={`px-3 py-2 rounded-xl text-[10px] font-black border transition-all ${
-                    formData.platform === p ? 'bg-indigo-100 border-indigo-400 text-indigo-800 shadow-sm' : 'bg-white border-slate-200 text-slate-500 hover:border-indigo-200'
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="pt-2">
-        <label className="text-[10px] font-black text-slate-400 uppercase mb-1 block tracking-widest">备注</label>
-        <textarea className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-black focus:ring-2 focus:ring-blue-500 outline-none transition-all" placeholder="补充一点说明..." rows={2} value={formData.remark} onChange={e => setFormData({ ...formData, remark: e.target.value })} />
-      </div>
-
-      <button onClick={() => onSubmit(formData)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black shadow-xl hover:bg-blue-700 active:scale-95 transition-all text-base mt-2">
-        保存记录
-      </button>
+      <div className="grid grid-cols-2 gap-3"><input type="date" className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={formData.date} onChange={e => setFormData({ ...formData, date: e.target.value })} /><select className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={formData.paymentMethod} onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as PaymentMethod })}><option value="现金">现金</option><option value="信用卡">信用卡</option><option value="其他">其他</option></select></div>
+      <div className="grid grid-cols-3 gap-3"><select className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as CurrencyCode })}>{currencyOptions.map(c => <option key={c} value={c}>{c}</option>)}</select><input type="number" className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-lg col-span-2" placeholder="金额" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} /></div>
+      <div className="flex overflow-x-auto gap-2 py-1 horizontal-scroll">{Object.keys(CATEGORIES).map(cat => (<button key={cat} onClick={() => setFormData({ ...formData, category: cat as CategoryType, subCategory: undefined, platform: undefined })} className={`flex-shrink-0 px-4 py-2.5 rounded-xl border text-xs font-black transition-all ${formData.category === cat ? 'bg-blue-600 text-white border-blue-600 shadow-md' : 'bg-slate-50 text-slate-500 border-slate-100'}`}>{CATEGORIES[cat as CategoryType].icon} {cat}</button>))}</div>
+      {(catConfig.subCategories || catConfig.platforms) && (<div className="flex flex-wrap gap-2">{catConfig.subCategories?.map(sub => <button key={sub} onClick={() => setFormData({ ...formData, subCategory: sub })} className={`px-3 py-1.5 rounded-lg border text-[10px] font-black transition-all ${formData.subCategory === sub ? 'bg-indigo-100 border-indigo-400 text-indigo-700' : 'bg-white border-slate-200 text-slate-500'}`}>{sub}</button>)}{catConfig.platforms?.map(p => <button key={p} onClick={() => setFormData({ ...formData, platform: p })} className={`px-3 py-1.5 rounded-lg border text-[10px] font-black transition-all ${formData.platform === p ? 'bg-indigo-100 border-indigo-400 text-indigo-700' : 'bg-white border-slate-200 text-slate-500'}`}>{p}</button>)}</div>)}
+      <textarea className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" placeholder="备注..." rows={2} value={formData.remark} onChange={e => setFormData({ ...formData, remark: e.target.value })} />
+      <button onClick={() => onSubmit(formData)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black shadow-xl transition-transform active:scale-95">保存流水</button>
     </div>
   );
 }
 
 function ExchangeForm({ book, onSave }: { book: Book, onSave: (currency: CurrencyCode, history: ExchangeEntry[], rate: number) => void }) {
-  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(
-    (Object.keys(book.currencies).find(k => k !== 'CNY') as CurrencyCode) || 'USD'
-  );
-  
-  // Load existing entries or a default one
-  const [entries, setEntries] = useState<ExchangeEntry[]>(() => {
-    const existing = book.exchangeHistory?.[selectedCurrency];
-    return existing && existing.length > 0 ? existing : [{ 
-      id: Date.now().toString(),
-      amount: 0, 
-      rate: book.currencies[selectedCurrency] || 1,
-      date: new Date().toISOString().split('T')[0]
-    }];
-  });
-
-  // Re-load entries when currency changes
-  useEffect(() => {
-    const existing = book.exchangeHistory?.[selectedCurrency];
-    if (existing && existing.length > 0) {
-      setEntries(existing);
-    } else {
-      setEntries([{ 
-        id: Date.now().toString(),
-        amount: 0, 
-        rate: book.currencies[selectedCurrency] || 1,
-        date: new Date().toISOString().split('T')[0]
-      }]);
-    }
-  }, [selectedCurrency, book.exchangeHistory, book.currencies]);
-
-  const weightedAverage = useMemo(() => {
-    const totalAmount = entries.reduce((acc, e) => acc + (e.amount || 0), 0);
-    if (totalAmount === 0) {
-      // If no amounts entered, use the average of the rates as a fallback or the first entry's rate
-      const validRates = entries.filter(e => e.rate > 0);
-      if (validRates.length === 0) return 1;
-      return validRates[0].rate;
-    }
-    return parseFloat((entries.reduce((acc, e) => acc + ((e.amount || 0) * e.rate), 0) / totalAmount).toFixed(6));
-  }, [entries]);
-
-  const updateEntry = (id: string, field: keyof ExchangeEntry, value: string | number) => {
-    setEntries(entries.map(e => e.id === id ? { ...e, [field]: value } : e));
-  };
-
-  const addEntry = () => {
-    setEntries([...entries, { 
-      id: Date.now().toString(), 
-      amount: 0, 
-      rate: weightedAverage,
-      date: new Date().toISOString().split('T')[0]
-    }]);
-  };
-
-  const deleteEntry = (id: string) => {
-    if (entries.length === 1) return;
-    setEntries(entries.filter(e => e.id !== id));
-  };
-
+  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>((Object.keys(book.currencies).find(k => k !== 'CNY') as CurrencyCode) || 'USD');
+  const [localEntries, setLocalEntries] = useState<ExchangeEntry[]>(() => book.exchangeHistory?.[selectedCurrency] || [{ id: Date.now().toString(), amount: 0, rate: book.currencies[selectedCurrency] || 1, date: new Date().toISOString().split('T')[0] }]);
+  useEffect(() => { setLocalEntries(book.exchangeHistory?.[selectedCurrency] || [{ id: Date.now().toString(), amount: 0, rate: book.currencies[selectedCurrency] || 1, date: new Date().toISOString().split('T')[0] }]); }, [selectedCurrency, book.exchangeHistory, book.currencies]);
+  const weightedAverage = useMemo(() => { const totalAmount = localEntries.reduce((acc, e) => acc + (e.amount || 0), 0); if (totalAmount === 0) return localEntries[0]?.rate || book.currencies[selectedCurrency] || 1; const sumProduct = localEntries.reduce((acc, e) => acc + ((e.amount || 0) * (e.rate || 0)), 0); return parseFloat((sumProduct / totalAmount).toFixed(6)); }, [localEntries, selectedCurrency, book.currencies]);
+  const addEntry = () => { setLocalEntries([...localEntries, { id: Date.now().toString(), amount: 0, rate: weightedAverage, date: new Date().toISOString().split('T')[0] }]); };
+  const updateEntry = (id: string, updates: Partial<ExchangeEntry>) => { setLocalEntries(localEntries.map(e => e.id === id ? { ...e, ...updates } : e)); };
+  const deleteEntry = (id: string) => { if (localEntries.length > 1) setLocalEntries(localEntries.filter(e => e.id !== id)); };
   return (
     <div className="space-y-6">
-      <div className="relative">
-        <label className="text-[10px] font-black text-slate-400 uppercase mb-1.5 block tracking-widest">选择操作币种</label>
-        <select 
-          className="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 font-black text-sm appearance-none outline-none focus:ring-2 focus:ring-blue-500" 
-          value={selectedCurrency} 
-          onChange={e => setSelectedCurrency(e.target.value as CurrencyCode)}
-        >
-          {Object.keys(book.currencies).filter(c => c !== 'CNY').map(c => <option key={c} value={c}>{c}</option>)}
-        </select>
-        <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 bottom-3.5 pointer-events-none" />
+      <select className="w-full p-4 rounded-xl border bg-slate-50 font-black" value={selectedCurrency} onChange={e => setSelectedCurrency(e.target.value as CurrencyCode)}>{Object.keys(book.currencies).filter(c => c !== 'CNY').map(c => <option key={c} value={c}>{c}</option>)}</select>
+      <div className="space-y-4 max-h-[40vh] overflow-y-auto pr-1 custom-scrollbar">
+        {localEntries.map((entry, idx) => (<div key={entry.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-3 relative group"><div className="flex justify-between items-center mb-1"><span className="text-[10px] font-black text-slate-400">记录 #{idx + 1}</span><button onClick={() => deleteEntry(entry.id)} className="p-1 text-red-500"><Trash2 className="w-4 h-4" /></button></div><div className="grid grid-cols-2 gap-3"><div><label className="text-[9px] font-bold text-slate-400">金额</label><input type="number" className="w-full p-2 rounded-lg border font-bold" value={entry.amount || ''} onChange={e => updateEntry(entry.id, { amount: parseFloat(e.target.value) || 0 })} /></div><div><label className="text-[9px] font-bold text-slate-400">汇率</label><input type="number" className="w-full p-2 rounded-lg border font-bold" value={entry.rate || ''} onChange={e => updateEntry(entry.id, { rate: parseFloat(e.target.value) || 0 })} /></div></div></div>))}
       </div>
-
-      <div className="space-y-4 max-h-[45vh] overflow-y-auto pr-1">
-        <div className="flex items-center justify-between px-1">
-          <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-            <HistoryIcon className="w-3 h-3" />
-            已保存的兑换记录
-          </h4>
-          <span className="text-[9px] text-slate-400 font-bold">共 {entries.length} 笔</span>
-        </div>
-        
-        {entries.map((entry, index) => (
-          <div key={entry.id} className="flex flex-col gap-2 bg-white p-4 rounded-2xl border border-slate-100 shadow-sm relative group hover:border-blue-200 transition-colors">
-            <div className="flex justify-between items-center mb-1">
-              <span className="text-[10px] font-black text-slate-300">#记录 {index + 1}</span>
-              <button 
-                disabled={entries.length === 1} 
-                onClick={() => deleteEntry(entry.id)} 
-                className="p-1.5 rounded-full text-slate-300 hover:text-red-500 hover:bg-red-50 disabled:opacity-30 transition-all"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-            
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">兑换金额 ({selectedCurrency})</label>
-                <input 
-                  type="number" 
-                  className="w-full p-2.5 rounded-xl border border-slate-100 bg-slate-50/50 text-sm font-black focus:bg-white focus:ring-2 focus:ring-blue-100 outline-none transition-all" 
-                  value={entry.amount || ''} 
-                  onChange={e => updateEntry(entry.id, 'amount', parseFloat(e.target.value) || 0)} 
-                  placeholder="0.00"
-                />
-              </div>
-              <div>
-                <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">实时汇率 (CNY)</label>
-                <input 
-                  type="number" 
-                  className="w-full p-2.5 rounded-xl border border-slate-100 bg-slate-50/50 text-sm font-black focus:bg-white focus:ring-2 focus:ring-blue-100 outline-none transition-all" 
-                  value={entry.rate || ''} 
-                  onChange={e => updateEntry(entry.id, 'rate', parseFloat(e.target.value) || 0)} 
-                  placeholder="0.0000"
-                />
-              </div>
-            </div>
-            <div className="mt-1">
-              <label className="text-[9px] font-black text-slate-400 uppercase mb-1 block">日期</label>
-              <input 
-                type="date" 
-                className="w-full p-2 rounded-xl border border-slate-100 bg-slate-50/50 text-[11px] font-bold focus:bg-white focus:ring-2 focus:ring-blue-100 outline-none transition-all" 
-                value={entry.date} 
-                onChange={e => updateEntry(entry.id, 'date', e.target.value)} 
-              />
-            </div>
-          </div>
-        ))}
+      <button onClick={addEntry} className="w-full py-3 border-2 border-dashed rounded-2xl text-slate-400 font-black transition-colors hover:bg-slate-50">+ 新增换汇记录</button>
+      <div className="p-6 bg-blue-600 rounded-3xl text-white shadow-xl flex flex-col items-center gap-2 relative overflow-hidden">
+        <Calculator className="absolute -right-4 -bottom-4 w-20 h-20 opacity-10" />
+        <div className="text-[11px] opacity-70 font-black uppercase tracking-widest">实时加权汇率</div>
+        <div className="text-3xl font-black">1 {selectedCurrency} = {weightedAverage} CNY</div>
+        <button onClick={() => onSave(selectedCurrency, localEntries, weightedAverage)} className="mt-4 w-full py-4 bg-white text-blue-600 rounded-2xl font-black shadow-lg transition-transform active:scale-95">保存汇率配置</button>
       </div>
+    </div>
+  );
+}
 
-      <button 
-        onClick={addEntry} 
-        className="w-full py-3 border-2 border-dashed border-slate-200 rounded-2xl text-slate-400 text-xs font-black flex items-center justify-center gap-2 hover:border-blue-300 hover:text-blue-500 hover:bg-blue-50/30 transition-all"
-      >
-        <Plus className="w-4 h-4" />
-        新增兑换记录
-      </button>
-
-      <div className="p-5 bg-gradient-to-br from-blue-600 to-indigo-700 rounded-3xl text-white shadow-xl">
-        <div className="flex justify-between items-start mb-4">
-          <div className="min-w-0 pr-4">
-            <div className="text-[10px] font-black opacity-75 uppercase tracking-widest mb-1">加权平均汇率</div>
-            <div className="text-2xl font-black truncate leading-none">
-              <span className="text-sm mr-1 opacity-70">1 {selectedCurrency} =</span>
-              {weightedAverage} 
-              <span className="text-xs ml-1 opacity-70">CNY</span>
-            </div>
-          </div>
-          <Calculator className="w-8 h-8 opacity-20" />
-        </div>
-        
-        <div className="text-[10px] opacity-60 italic mb-4 font-medium border-t border-white/10 pt-3">
-          * 系统将根据输入的每笔记录金额和汇率自动计算加权平均值，作为该币种的当前记账汇率。
-        </div>
-
-        <button 
-          onClick={() => onSave(selectedCurrency, entries, weightedAverage)} 
-          className="w-full py-4 bg-white text-blue-600 rounded-2xl font-black text-sm shadow-xl active:scale-95 transition-all hover:bg-slate-50"
-        >
-          保存并更新汇率
-        </button>
+function ExpenseDetail({ expense, onEdit, onDelete, isArchived }: { expense: Expense, onEdit: () => void, onDelete: () => void, isArchived: boolean }) {
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col items-center p-6 bg-slate-50 rounded-3xl border border-slate-100">
+        <div className="text-4xl mb-2">{CATEGORIES[expense.category]?.icon}</div>
+        <div className="text-2xl font-black text-slate-800">{expense.currency} {expense.amount.toLocaleString()}</div>
+        <div className="text-xs font-bold text-slate-400">≈ ¥ {(expense.amount * expense.rate).toLocaleString()}</div>
       </div>
+      <div className="space-y-3 px-1 text-sm font-bold">
+        <div className="flex justify-between"><span className="text-slate-400">日期</span><span>{expense.date}</span></div>
+        <div className="flex justify-between"><span className="text-slate-400">项目</span><span>{expense.category} | {expense.subCategory || '通用'}</span></div>
+        <div className="flex justify-between"><span className="text-slate-400">方式</span><span>{expense.paymentMethod}</span></div>
+        <div className="flex flex-col gap-1 border-t pt-3"><span className="text-slate-400">备注</span><p className="text-slate-700 leading-relaxed font-medium">{expense.remark || '无备注内容'}</p></div>
+      </div>
+      {!isArchived && <div className="flex gap-3 pt-4"><button onClick={onEdit} className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2"><Edit2 className="w-4 h-4" />编辑</button><button onClick={onDelete} className="flex-1 py-4 bg-red-50 text-red-600 rounded-2xl font-black transition-transform active:scale-95 flex items-center justify-center gap-2"><Trash2 className="w-4 h-4" />删除</button></div>}
     </div>
   );
 }

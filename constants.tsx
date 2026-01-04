@@ -1,4 +1,4 @@
-import { CategoryType, CategoryConfig, Currency } from './types';
+import { CategoryType, CategoryConfig, Currency, PackingTemplate } from './types';
 
 export const CURRENCIES: Currency[] = [
   { code: 'CNY', symbol: '¥', name: '人民币', defaultRate: 1 },
@@ -135,4 +135,11 @@ export const COUNTRIES = [
   { name: '秘鲁', currency: 'PEN' },
   { name: '哥伦比亚', currency: 'COP' },
   { name: '智利', currency: 'CLP' },
+];
+
+export const DEFAULT_PACKING_TEMPLATES: PackingTemplate[] = [
+  { tagName: '越野跑', items: ['越野跑鞋', '补给包', '头灯', '急救毯', '压缩衣', '能量胶', '水壶'] },
+  { tagName: '潜水', items: ['面镜', '电脑表', '呼吸管', '象拔', '潜水服', '头套'] },
+  { tagName: '徒步', items: ['登山杖', '徒步鞋', '冲锋衣', '护膝', '背包罩', '速干衣'] },
+  { tagName: '旅行', items: ['护照', '充电器', '耳机', '换洗衣物', '洗漱用品', '常备药'] },
 ];

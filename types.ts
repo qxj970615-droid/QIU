@@ -1,4 +1,3 @@
-
 export type CurrencyCode = 
   | 'CNY' | 'USD' | 'JPY' | 'EUR' | 'KRW' | 'GBP' | 'AUD' | 'CAD' | 'THB' | 'SGD' 
   | 'HKD' | 'TWD' | 'MYR' | 'VND' | 'IDR' | 'PHP' | 'AED' | 'RUB' | 'BRL' | 'MXN' 
@@ -20,12 +19,46 @@ export interface ExchangeEntry {
   date: string;
 }
 
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  checked: boolean;
+}
+
+export interface Flight {
+  id: string;
+  flightNo: string;
+  from: string;
+  to: string;
+  time: string; // YYYY-MM-DDTHH:mm (Departure)
+  arrivalTime?: string; // YYYY-MM-DDTHH:mm
+}
+
+export interface RaceInfo {
+  group: string;
+  distance: string;
+  elevation: string;
+  date: string;
+}
+
+export interface Accommodation {
+  id: string;
+  name: string;
+  address: string;
+  dateRange: string;
+}
+
 export interface Book {
   id: string;
   name: string;
-  year: string;
+  startDate: string; // ISO format: YYYY-MM-DD
   duration: number;
   countries: string[];
+  tags: string[];
+  checklist: ChecklistItem[];
+  flights?: Flight[];
+  raceInfo?: RaceInfo;
+  accommodations?: Accommodation[];
   isArchived: boolean;
   currencies: Record<string, number>; // Code -> Current Average Rate
   exchangeHistory?: Record<string, ExchangeEntry[]>; // Code -> Array of entries
@@ -55,4 +88,9 @@ export interface CategoryConfig {
   icon: string;
   subCategories?: string[];
   platforms?: string[];
+}
+
+export interface PackingTemplate {
+  tagName: string;
+  items: string[];
 }
