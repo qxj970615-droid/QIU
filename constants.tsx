@@ -62,12 +62,10 @@ export const CATEGORIES: Record<CategoryType, CategoryConfig> = {
   '交通': {
     icon: '✈️',
     subCategories: ['飞机', '火车', '市内交通', '租车/打车', '其他'],
-    platforms: ['携程', '飞猪', '同程', '12306', '官网', '其他'],
   },
   '住宿': {
     icon: '🏨',
     subCategories: ['酒店', '民宿', '青旅', '其他'],
-    platforms: ['Booking', 'Agoda', '携程', '飞猪', '同程', '其他'],
   },
   '购物': {
     icon: '🛍️',
@@ -140,6 +138,7 @@ export const COUNTRIES = [
 
 export const DEFAULT_PACKING_TEMPLATES: PackingTemplate[] = [
   { tagName: '越野跑', items: ['越野跑鞋', '补给包', '头灯', '急救毯', '压缩衣', '能量胶', '水壶'] },
+  { tagName: '滑雪', items: ['滑雪板', '滑雪服', '滑雪镜', '头盔', '手套', '护脸', '雪票', '速干内衣', '滑雪袜', '雪鞋'] },
   { tagName: '潜水', items: ['面镜', '电脑表', '呼吸管', '象拔', '潜水服', '头套'] },
   { tagName: '徒步', items: ['登山杖', '徒步鞋', '冲锋衣', '护膝', '背包罩', '速干衣'] },
   { tagName: '国内旅行', items: ['身份证', '充电宝', '耳机', '换洗衣物', '洗漱用品', '晴雨伞'] },

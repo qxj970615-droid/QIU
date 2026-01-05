@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Settings, 
@@ -440,6 +441,12 @@ export default function App() {
     });
   };
 
+  const deletePackingTemplate = (tagName: string) => {
+    if (confirm(`确定要彻底删除 "${tagName}" 清单模板标签吗？`)) {
+      setPackingTemplates(prev => prev.filter(t => t.tagName !== tagName));
+    }
+  };
+
   const addNewPackingTemplate = (tagName: string) => {
     if (!packingTemplates.find(t => t.tagName === tagName)) {
       setPackingTemplates([...packingTemplates, { tagName, items: [] }]);
@@ -650,7 +657,7 @@ export default function App() {
       {/* Modals */}
       <Modal isOpen={isBookModalOpen} onClose={() => setIsBookModalOpen(false)} title="创建新旅程"><BookForm templates={packingTemplates} onSubmit={handleCreateBook} /></Modal>
       <Modal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} title="设置"><SettingsModal activeBook={activeBook} onArchive={handleArchiveBook} onDelete={handleDeleteBook} onUpdate={handleUpdateBook} onExport={handleExport} onImportClick={() => fileInputRef.current?.click()} /></Modal>
-      <Modal isOpen={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} title="清单模板管理"><TemplateManager templates={packingTemplates} onUpdate={updatePackingTemplate} onAddNewTemplate={addNewPackingTemplate} /></Modal>
+      <Modal isOpen={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} title="清单模板管理"><TemplateManager templates={packingTemplates} onUpdate={updatePackingTemplate} onAddNewTemplate={addNewPackingTemplate} onDeleteTag={deletePackingTemplate} /></Modal>
       <Modal isOpen={isExpenseModalOpen} onClose={() => setIsExpenseModalOpen(false)} title={editingExpense ? "修改记录" : "记录支出"}>{activeBook && <ExpenseForm initialValues={editingExpense || undefined} activeBook={activeBook} onSubmit={handleSaveExpense} />}</Modal>
       <Modal isOpen={isExchangeModalOpen} onClose={() => setIsExchangeModalOpen(false)} title="汇率管理">{activeBook && <ExchangeForm book={activeBook} onSave={handleUpdateRates} />}</Modal>
       <Modal isOpen={isDetailModalOpen} onClose={() => setIsDetailModalOpen(false)} title="流水详情">{selectedExpenseForDetail && <ExpenseDetail expense={selectedExpenseForDetail} onEdit={() => { setEditingExpense(selectedExpenseForDetail); setIsDetailModalOpen(false); setIsExpenseModalOpen(true); }} onDelete={() => confirm('删除？') && handleDeleteExpense(selectedExpenseForDetail.id)} isArchived={isViewingArchived} />}</Modal>
@@ -911,8 +918,10 @@ function ExpenseItem({ expense, isDomestic, onClick }: { expense: Expense, isDom
         <div className="w-10 h-10 flex-shrink-0 rounded-full bg-slate-50 flex items-center justify-center text-xl">{CATEGORIES[expense.category]?.icon || '📦'}</div>
         <div className="flex-1 min-w-0">
           <div className="font-bold text-slate-800 text-sm truncate">{expense.category}{expense.subCategory ? `-${expense.subCategory}` : ''}</div>
-          <div className="text-[10px] text-slate-400 font-bold">{expense.date.split('-').slice(1).join('/')} · {expense.paymentMethod}</div>
-          {expense.remark && <div className="text-[10px] text-slate-400 italic truncate mt-0.5">"{expense.remark}"</div>}
+          <div className="text-[10px] text-slate-400 font-bold truncate">
+            {expense.date.split('-').slice(1).join('/')} · {expense.paymentMethod}
+            {expense.remark && ` · ${expense.remark}`}
+          </div>
         </div>
       </div>
       <div className="text-right flex-shrink-0 ml-3">
@@ -968,7 +977,7 @@ function ChecklistAdder({ onAdd }: { onAdd: (text: string) => void }) {
   );
 }
 
-function TemplateManager({ templates, onUpdate, onAddNewTemplate }: { templates: PackingTemplate[], onUpdate: (tagName: string, items: string[]) => void, onAddNewTemplate: (tagName: string) => void }) {
+function TemplateManager({ templates, onUpdate, onAddNewTemplate, onDeleteTag }: { templates: PackingTemplate[], onUpdate: (tagName: string, items: string[]) => void, onAddNewTemplate: (tagName: string) => void, onDeleteTag: (tagName: string) => void }) {
   const [activeTag, setActiveTag] = useState(templates[0]?.tagName || '');
   const currentTemplate = templates.find(t => t.tagName === activeTag);
   const [itemInput, setItemInput] = useState('');
@@ -984,6 +993,14 @@ function TemplateManager({ templates, onUpdate, onAddNewTemplate }: { templates:
       setActiveTag(newTagInput.trim());
       setNewTagInput('');
       setIsAddingTag(false);
+    }
+  };
+
+  const handleDeleteActiveTag = () => {
+    if (activeTag) {
+      onDeleteTag(activeTag);
+      const remaining = templates.filter(t => t.tagName !== activeTag);
+      setActiveTag(remaining[0]?.tagName || '');
     }
   };
 
@@ -1016,7 +1033,14 @@ function TemplateManager({ templates, onUpdate, onAddNewTemplate }: { templates:
       </div>
 
       <div className="space-y-3">
-        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">清单内容</label>
+        <div className="flex justify-between items-center px-1">
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">清单内容</label>
+          {activeTag && (
+            <button onClick={handleDeleteActiveTag} className="text-red-500 hover:text-red-600 flex items-center gap-1 text-[10px] font-black transition-colors">
+              <Trash2 className="w-3.5 h-3.5" /> 删除该标签
+            </button>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2 min-h-[100px] p-4 bg-slate-50 rounded-2xl border border-slate-100">
           {currentTemplate?.items.map(item => (<div key={item} className="flex items-center gap-1.5 px-3 py-1.5 bg-white rounded-lg border border-slate-200 shadow-sm animate-in zoom-in-95"><span className="text-xs font-bold text-slate-600">{item}</span><button onClick={() => removeItem(item)} className="p-0.5 text-slate-300 hover:text-red-500"><X className="w-3 h-3" /></button></div>))}
           {(!currentTemplate || currentTemplate.items.length === 0) && <p className="text-slate-300 text-xs italic">此模板暂无物品</p>}
@@ -1099,17 +1123,70 @@ function BookEditForm({ book, onUpdate }: { book: Book, onUpdate: (updates: Part
 }
 
 function ExpenseForm({ initialValues, activeBook, onSubmit }: { initialValues?: Expense, activeBook: Book, onSubmit: (data: Partial<Expense>) => void }) {
-  const [formData, setFormData] = useState<Partial<Expense>>(initialValues || { date: new Date().toISOString().split('T')[0], category: '餐饮', currency: (Object.keys(activeBook.currencies)[0] as CurrencyCode) || 'CNY', paymentMethod: '现金', skipRate: false, rate: 1 });
+  const [formData, setFormData] = useState<Partial<Expense>>(initialValues || { date: new Date().toISOString().split('T')[0], category: '餐饮', currency: (Object.keys(activeBook.currencies)[0] as CurrencyCode) || 'CNY', paymentMethod: '现金', skipRate: false, rate: 1, platform: '', remark: '' });
   const catConfig = CATEGORIES[formData.category as CategoryType] || CATEGORIES['其他'];
   const currencyOptions = useMemo(() => { const options = Object.keys(activeBook.currencies); if (!options.includes('CNY')) options.push('CNY'); return options as CurrencyCode[]; }, [activeBook.currencies]);
-  useEffect(() => { if (!initialValues) { const currentRate = formData.currency === 'CNY' ? 1 : (activeBook.currencies[formData.currency!] || 1); setFormData(prev => ({ ...prev, rate: currentRate })); } }, [formData.currency, activeBook.currencies, initialValues]);
+  
+  useEffect(() => { 
+    if (!initialValues) { 
+      const currentRate = formData.currency === 'CNY' ? 1 : (activeBook.currencies[formData.currency!] || 1); 
+      setFormData(prev => ({ ...prev, rate: currentRate })); 
+    } 
+  }, [formData.currency, activeBook.currencies, initialValues]);
+
+  // Show platform input only for these categories
+  const showPlatformInput = ['交通', '住宿', '玩乐'].includes(formData.category as string);
+
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3"><input type="date" className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={formData.date} onChange={e => setFormData({ ...formData, date: e.target.value })} /><select className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={formData.paymentMethod} onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as PaymentMethod })}><option value="现金">现金</option><option value="信用卡">信用卡</option><option value="其他">其他</option></select></div>
-      <div className="grid grid-cols-3 gap-3"><select className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as CurrencyCode })}>{currencyOptions.map(c => <option key={c} value={c}>{c}</option>)}</select><input type="number" className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-lg col-span-2" placeholder="金额" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} /></div>
-      <div className="flex overflow-x-auto gap-2 py-1 horizontal-scroll">{Object.keys(CATEGORIES).map(cat => (<button key={cat} onClick={() => setFormData({ ...formData, category: cat as CategoryType, subCategory: undefined, platform: undefined })} className={`flex-shrink-0 px-4 py-2.5 rounded-xl border text-xs font-black transition-all ${formData.category === cat ? 'bg-blue-600 text-white border-blue-600 shadow-md' : 'bg-slate-50 text-slate-500 border-slate-100'}`}>{CATEGORIES[cat as CategoryType].icon} {cat}</button>))}</div>
-      {(catConfig.subCategories || catConfig.platforms) && (<div className="flex flex-wrap gap-2">{catConfig.subCategories?.map(sub => <button key={sub} onClick={() => setFormData({ ...formData, subCategory: sub })} className={`px-3 py-1.5 rounded-lg border text-[10px] font-black transition-all ${formData.subCategory === sub ? 'bg-indigo-100 border-indigo-400 text-indigo-700' : 'bg-white border-slate-200 text-slate-500'}`}>{sub}</button>)}{catConfig.platforms?.map(p => <button key={p} onClick={() => setFormData({ ...formData, platform: p })} className={`px-3 py-1.5 rounded-lg border text-[10px] font-black transition-all ${formData.platform === p ? 'bg-indigo-100 border-indigo-400 text-indigo-700' : 'bg-white border-slate-200 text-slate-500'}`}>{p}</button>)}</div>)}
-      <textarea className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" placeholder="备注..." rows={2} value={formData.remark} onChange={e => setFormData({ ...formData, remark: e.target.value })} />
+      <div className="grid grid-cols-2 gap-3">
+        <input type="date" className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={formData.date} onChange={e => setFormData({ ...formData, date: e.target.value })} />
+        <select className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={formData.paymentMethod} onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as PaymentMethod })}>
+          <option value="现金">现金</option>
+          <option value="信用卡">信用卡</option>
+          <option value="其他">其他</option>
+        </select>
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        <select className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as CurrencyCode })}>
+          {currencyOptions.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <input type="number" className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-lg col-span-2" placeholder="金额" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} />
+      </div>
+      
+      {/* Category Icons */}
+      <div className="flex overflow-x-auto gap-2 py-1 horizontal-scroll">
+        {Object.keys(CATEGORIES).map(cat => (
+          <button key={cat} onClick={() => setFormData({ ...formData, category: cat as CategoryType, subCategory: undefined, platform: '' })} className={`flex-shrink-0 px-4 py-2.5 rounded-xl border text-xs font-black transition-all ${formData.category === cat ? 'bg-blue-600 text-white border-blue-600 shadow-md' : 'bg-slate-50 text-slate-500 border-slate-100'}`}>
+            {CATEGORIES[cat as CategoryType].icon} {cat}
+          </button>
+        ))}
+      </div>
+      
+      <div className="space-y-3">
+        {catConfig.subCategories && (
+          <div className="flex flex-wrap gap-2">
+            {catConfig.subCategories.map(sub => (
+              <button key={sub} onClick={() => setFormData({ ...formData, subCategory: sub })} className={`px-3 py-1.5 rounded-lg border text-[10px] font-black transition-all ${formData.subCategory === sub ? 'bg-indigo-100 border-indigo-400 text-indigo-700' : 'bg-white border-slate-200 text-slate-500'}`}>
+                {sub}
+              </button>
+            ))}
+          </div>
+        )}
+        
+        <div className="grid grid-cols-1 gap-3">
+          {showPlatformInput && (
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">预定平台 (选填)</label>
+              <input className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" placeholder="如: Booking, 飞猪, 官网..." value={formData.platform} onChange={e => setFormData({ ...formData, platform: e.target.value })} />
+            </div>
+          )}
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">备注说明</label>
+            <textarea className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 font-black text-sm" placeholder="更多详情..." rows={2} value={formData.remark} onChange={e => setFormData({ ...formData, remark: e.target.value })} />
+          </div>
+        </div>
+      </div>
       <button onClick={() => onSubmit(formData)} className="w-full py-4 rounded-2xl bg-blue-600 text-white font-black shadow-xl transition-transform active:scale-95">保存流水</button>
     </div>
   );
@@ -1151,6 +1228,7 @@ function ExpenseDetail({ expense, onEdit, onDelete, isArchived }: { expense: Exp
       <div className="space-y-3 px-1 text-sm font-bold">
         <div className="flex justify-between"><span className="text-slate-400">日期</span><span>{expense.date}</span></div>
         <div className="flex justify-between"><span className="text-slate-400">项目</span><span>{expense.category} | {expense.subCategory || '通用'}</span></div>
+        <div className="flex justify-between"><span className="text-slate-400">平台</span><span>{expense.platform || '未记录'}</span></div>
         <div className="flex justify-between"><span className="text-slate-400">方式</span><span>{expense.paymentMethod}</span></div>
         <div className="flex flex-col gap-1 border-t pt-3"><span className="text-slate-400">备注</span><p className="text-slate-700 leading-relaxed font-medium">{expense.remark || '无备注内容'}</p></div>
       </div>
