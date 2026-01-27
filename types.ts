@@ -1,9 +1,12 @@
+
 export type CurrencyCode = 
   | 'CNY' | 'USD' | 'JPY' | 'EUR' | 'KRW' | 'GBP' | 'AUD' | 'CAD' | 'THB' | 'SGD' 
   | 'HKD' | 'TWD' | 'MYR' | 'VND' | 'IDR' | 'PHP' | 'AED' | 'RUB' | 'BRL' | 'MXN' 
   | 'EGP' | 'ZAR' | 'TRY' | 'NZD' | 'ILS' | 'SAR' | 'INR' | 'ARS' | 'CLP' | 'PEN' 
   | 'COP' | 'ISK' | 'MAD' | 'KES' | 'MVR' | 'CHF' | 'SEK' | 'NOK' | 'DKK' | 'PLN' 
-  | 'HUF' | 'CZK' | 'KZT' | 'MOP' | 'LKR' | 'NPR' | 'PKR' | 'QAR' | 'KWD' | 'BHD';
+  | 'HUF' | 'CZK' | 'KZT' | 'MOP' | 'LKR' | 'NPR' | 'PKR' | 'QAR' | 'KWD' | 'BHD'
+  // Added missing currency codes
+  | 'LAK' | 'KHR' | 'MNT' | 'FJD' | 'TZS';
 
 export interface Currency {
   code: CurrencyCode;
@@ -14,8 +17,9 @@ export interface Currency {
 
 export interface ExchangeEntry {
   id: string;
-  amount: number;
-  rate: number;
+  foreignAmount: number; // 外币金额
+  cnyAmount: number;     // 消耗的人民币金额
+  rate: number;          // 计算出的汇率 (cnyAmount / foreignAmount)
   date: string;
 }
 
@@ -25,8 +29,11 @@ export interface ChecklistItem {
   checked: boolean;
 }
 
+export type TransportType = '飞机' | '火车' | '大巴' | '轮渡';
+
 export interface Flight {
   id: string;
+  type: TransportType;
   flightNo: string;
   from: string;
   to: string;
@@ -67,7 +74,7 @@ export interface Book {
 
 export type CategoryType = '餐饮' | '交通' | '住宿' | '购物' | '玩乐' | '其他';
 
-export type PaymentMethod = '信用卡' | '现金' | '其他';
+export type PaymentMethod = '手机支付' | '现金' | '信用卡' | '其他';
 
 export interface Expense {
   id: string;
