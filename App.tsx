@@ -8,7 +8,7 @@ import {
   BookOpen, Calendar, Clock, MapPin, Map, Compass, Clock3, Zap, Edit2, 
   ListChecks, Tag as TagIcon, Plane, Home, Trophy, Navigation, TrainFront, 
   PlusCircle, SortAsc, SortDesc, Coins, Package, Layout, PieChart,
-  Mountain, Waves, Snowflake, Globe, ArrowDownNarrowWide, ArrowUpWideNarrow // 新增的图标
+  Mountain, Waves, Snowflake, Globe, ArrowDownNarrowWide, ArrowUpWideNarrow 
 } from 'lucide-react';
 import { Book, Expense, CategoryType, CurrencyCode, PaymentMethod, ExchangeEntry, PackingTemplate, ChecklistItem, Flight, RaceInfo, Accommodation, TransportType } from './types';
 import { CURRENCIES, CATEGORIES, COUNTRIES, DEFAULT_PACKING_TEMPLATES } from './constants';
@@ -179,10 +179,7 @@ function CalendarPage({ books, expenses }: { books: Book[], expenses: Expense[] 
                         {dayData.accommodations.length > 0 && <Home size={10} className="text-indigo-500" />}
                         {dayData.expenses.length > 0 && <Wallet size={10} className="text-slate-400" />}
                       </div>
-                      
-                      {dayData.dailyTotal > 0 && (
-                        <div className="text-[7px] font-black text-emerald-600 truncate max-w-full">¥{Math.round(dayData.dailyTotal)}</div>
-                      )}
+                      {/* 这里删除了 dailyTotal 的显示代码 */}
                     </div>
                   )}
                 </div>
@@ -1100,7 +1097,8 @@ function DashboardCard({ book, totalCny }: { book: Book, totalCny: number }) {
   );
 }
 
-function ExpenseItem({ expense, onClick }: { expense: Expense, onClick: () => void }) {
+// Fix: Added key to props type to resolve TypeScript assignment error in maps
+function ExpenseItem({ expense, onClick }: { expense: Expense, onClick: () => void, key?: React.Key }) {
   return (
     <div onClick={onClick} className="bg-white rounded-2xl p-4 flex items-center justify-between shadow-sm border border-slate-100 active:scale-98 transition-all cursor-pointer">
       <div className="flex items-center gap-3">
@@ -1154,6 +1152,26 @@ function ItineraryPage({ book, onUpdate }: { book: Book, onUpdate: (u: Partial<B
     }
   };
 
+  const handleEditTransport = (f: Flight) => {
+    setNewTransport(f);
+    setShowForm(true);
+  };
+
+  const handleSaveTransport = () => {
+    if (newTransport.flightNo && newTransport.from && newTransport.to && newTransport.time) {
+      if (newTransport.id) {
+        // Edit existing
+        const updatedFlights = (book.flights || []).map(f => f.id === newTransport.id ? { ...f, ...newTransport } as Flight : f);
+        onUpdate({ flights: updatedFlights });
+      } else {
+        // Add new
+        onUpdate({ flights: [...(book.flights || []), { ...newTransport, id: Date.now().toString() } as Flight] });
+      }
+      setShowForm(false);
+      setNewTransport({ type: '飞机' });
+    }
+  };
+
   return (
     <div className="p-4 space-y-8 flex-1 animate-in fade-in overflow-y-auto pb-24">
       {/* 交通记录 */}
@@ -1183,12 +1201,20 @@ function ItineraryPage({ book, onUpdate }: { book: Book, onUpdate: (u: Partial<B
                 
                 {/* Body: From/To with animation */}
                 <div className="p-6 relative">
-                  <button 
-                    onClick={() => onUpdate({ flights: book.flights?.filter(x => x.id !== f.id) })} 
-                    className="absolute top-2 right-2 p-1.5 text-red-300 opacity-0 group-hover:opacity-100 hover:text-red-500 transition-all"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-all">
+                    <button 
+                      onClick={() => handleEditTransport(f)} 
+                      className="p-1.5 text-blue-400 hover:text-blue-600"
+                    >
+                      <Edit2 size={14} />
+                    </button>
+                    <button 
+                      onClick={() => onUpdate({ flights: book.flights?.filter(x => x.id !== f.id) })} 
+                      className="p-1.5 text-red-300 hover:text-red-500"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                   
                   <div className="flex items-center justify-between gap-2">
                     {/* Departure */}
@@ -1257,7 +1283,7 @@ function ItineraryPage({ book, onUpdate }: { book: Book, onUpdate: (u: Partial<B
       <ChecklistSection checklist={book.checklist} onUpdate={items => onUpdate({ checklist: items })} />
 
       {/* 交通表单弹窗 */}
-      <Modal isOpen={showForm} onClose={() => setShowForm(false)} title="新增行程">
+      <Modal isOpen={showForm} onClose={() => { setShowForm(false); setNewTransport({ type: '飞机' }); }} title={newTransport.id ? "编辑行程" : "新增行程"}>
         <div className="space-y-5">
           <div className="space-y-1">
             <label className="text-[10px] font-black text-slate-400 uppercase ml-1">交通工具类型</label>
@@ -1282,12 +1308,7 @@ function ItineraryPage({ book, onUpdate }: { book: Book, onUpdate: (u: Partial<B
             <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase ml-1">出发时间</label><input type="datetime-local" className="w-full p-3 bg-slate-50 border border-slate-100 rounded-xl font-black text-[10px] outline-none focus:border-blue-300 transition-all" value={newTransport.time || ''} onChange={e => setNewTransport({ ...newTransport, time: e.target.value })} /></div>
             <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase ml-1">到达时间</label><input type="datetime-local" className="w-full p-3 bg-slate-50 border border-slate-100 rounded-xl font-black text-[10px] outline-none focus:border-blue-300 transition-all" value={newTransport.arrivalTime || ''} onChange={e => setNewTransport({ ...newTransport, arrivalTime: e.target.value })} /></div>
           </div>
-          <button onClick={() => {
-              if(newTransport.flightNo && newTransport.from && newTransport.to && newTransport.time) { 
-                onUpdate({ flights: [...(book.flights || []), { ...newTransport, id: Date.now().toString() } as Flight] }); 
-                setShowForm(false); 
-              }
-            }} className="w-full py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl active:scale-95 transition-all">保存行程</button>
+          <button onClick={handleSaveTransport} className="w-full py-4 bg-blue-600 text-white rounded-2xl font-black shadow-xl active:scale-95 transition-all">保存行程</button>
         </div>
       </Modal>
 
