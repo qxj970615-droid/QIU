@@ -1105,7 +1105,7 @@ function ExpenseItem({ expense, onClick }: { expense: Expense, onClick: () => vo
         <div className="w-10 h-10 rounded-full bg-slate-50 flex items-center justify-center text-xl">{CATEGORIES[expense.category].icon}</div>
         <div className="flex-1 min-w-0">
           <p className="font-bold text-slate-800 text-sm truncate">
-            {expense.category} · {expense.subCategory}{expense.remark ? ` · ${expense.remark}` : ''}
+            {expense.subCategory}{expense.remark ? ` · ${expense.remark}` : ''}
           </p>
           <p className="text-[10px] text-slate-400 font-black truncate">
             {expense.date} · {expense.paymentMethod} {expense.platform ? `· ${expense.platform}` : ''}
