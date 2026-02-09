@@ -116,7 +116,7 @@ function CalendarPage({ books, expenses }: { books: Book[], expenses: Expense[] 
       const endDate = new Date(`${bookYear}/${endPart}`);
       startDate.setHours(0,0,0,0);
       endDate.setHours(0,0,0,0);
-      return checkDate >= startDate && checkDate <= endDate;
+      return checkDate >= startDate && checkDate < endDate;
     });
 
     return { trips: activeTrips, dailyTotal: dayTotal, flights: dayFlights, accommodations: dayAccs, expenses: dayExpenses };
